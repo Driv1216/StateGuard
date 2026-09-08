@@ -44,6 +44,10 @@ The included ticketing merchant looks reasonable: it verifies the Razorpay webho
 records payment state, and mints an admission pass. Its duplicate-event check is simply in the
 wrong place—after fulfilment.
 
+![StateGuard dashboard showing SG-02 and SG-03 as VERIFIED FAIL with E3 dynamic evidence](docs/images/stateguard-findings.png)
+
+**Two deterministic failures in the vulnerable ticketing integration: duplicate webhook delivery and acknowledgement retry.**
+
 StateGuard traced the exact confirmed customer-value action, delivered the adversarial sequences,
 and produced this real run:
 
