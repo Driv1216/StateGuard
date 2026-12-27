@@ -20,11 +20,16 @@ from stateguard.applicability.contracts import (
     SG08_CAPTURE_ASSERTION_KEY,
     SG08_LATE_POLICY_ASSERTION_KEY,
     SG08_PRECAPTURE_ASSERTION_KEY,
+    SG09_CALLBACK_FIRST_ASSERTION_KEY,
+    SG09_WEBHOOK_FIRST_ASSERTION_KEY,
+    SG10_ASSERTION_KEY,
+    SG11_ASSERTION_KEY,
     ApplicabilityReason,
     ApplicabilityReasonCode,
     ApplicabilityState,
     AssertionApplicability,
     AssertionRole,
+    CrashRecoveryPolicyAssessment,
     EvidenceReference,
     EvidenceReferenceKind,
     FulfilmentPolicyAssessment,
@@ -36,13 +41,16 @@ from stateguard.applicability.contracts import (
     ScenarioApplicabilityArtifact,
     ScenarioId,
     ScenarioInstance,
+    WorkerDeploymentPolicyAssessment,
     applicability_fingerprint,
     roll_up_assertions,
 )
 from stateguard.contracts.config import (
+    CrashRecoveryPolicy,
     FulfilmentPolicy,
     LateAuthorisationPolicy,
     StateGuardConfig,
+    WorkerDeploymentPolicy,
 )
 from stateguard.contracts.identity import (
     assertion_id,
@@ -343,9 +351,31 @@ def _policy_assessment(
             ),
         }
     )
+    delivery_evidence = {
+        "webhook_controls": tuple(_policy_control_evidence(item) for item in webhook_controls),
+        "webhook_nodes": tuple(_policy_webhook_evidence(item) for item in webhook_nodes),
+    }
+    recovery_fp = fingerprint_json(
+        {
+            "question": "CRASH_RECOVERY",
+            "rule": razorpay_rule_fingerprint(
+                RazorpayProtocolRuleId.WEBHOOK_RETRY_ON_UNSUCCESSFUL_ACK
+            ),
+            **delivery_evidence,
+        }
+    )
+    deployment_fp = fingerprint_json(
+        {
+            "question": "WORKER_DEPLOYMENT",
+            "rule": razorpay_rule_fingerprint(RazorpayProtocolRuleId.WEBHOOK_DUPLICATE_DELIVERY),
+            **delivery_evidence,
+        }
+    )
     configured = config.policy
     fulfilment_config = configured.fulfilment if configured is not None else None
     late_config = configured.late_authorisation if configured is not None else None
+    recovery_config = configured.crash_recovery if configured is not None else None
+    deployment_config = configured.worker_deployment if configured is not None else None
     confirmed_fulfilment = fulfilment_config.value if fulfilment_config is not None else None
     return MerchantPolicyAssessment(
         fulfilment=FulfilmentPolicyAssessment(
@@ -370,6 +400,24 @@ def _policy_assessment(
             confirmed_policy=late_config.value if late_config is not None else None,
             evidence_current=(
                 late_config.evidence_fingerprint == late_fp if late_config is not None else None
+            ),
+        ),
+        crash_recovery=CrashRecoveryPolicyAssessment(
+            evidence_fingerprint=recovery_fp,
+            confirmed_policy=recovery_config.value if recovery_config is not None else None,
+            evidence_current=(
+                recovery_config.evidence_fingerprint == recovery_fp
+                if recovery_config is not None
+                else None
+            ),
+        ),
+        worker_deployment=WorkerDeploymentPolicyAssessment(
+            evidence_fingerprint=deployment_fp,
+            confirmed_policy=deployment_config.value if deployment_config is not None else None,
+            evidence_current=(
+                deployment_config.evidence_fingerprint == deployment_fp
+                if deployment_config is not None
+                else None
             ),
         ),
     )
@@ -400,6 +448,7 @@ def _instance(
     *,
     ingress: GraphNode | None = None,
     control: NormalControlInstance | None = None,
+    companion: NormalControlInstance | None = None,
 ) -> ScenarioInstance:
     instance_id = scenario_instance_id(scenario.value, discriminator)
     values = tuple(assertions)
@@ -408,6 +457,7 @@ def _instance(
         state=roll_up_assertions(values),
         ingress_node_id=ingress.node_id if ingress is not None else None,
         normal_control_id=control.control_id if control is not None else None,
+        companion_control_id=companion.control_id if companion is not None else None,
         route_registration_id=(control.route_registration_id if control is not None else None),
         customer_value_node_id=(control.customer_value_node_id if control is not None else None),
         customer_value_symbol_id=(
@@ -727,6 +777,170 @@ def _duplicate_capture_state(
             *captured_control_evidence,
         ),
     )
+
+
+def _two_path_scenario(
+    graph: PaymentSafetyGraphArtifact,
+    nodes: dict[str, GraphNode],
+    resolution: CustomerValueResolution | None,
+    policy: MerchantPolicyAssessment,
+    controls: tuple[NormalControlInstance, ...],
+    webhook_ingresses: tuple[GraphNode, ...],
+    checkout_ingresses: tuple[GraphNode, ...],
+) -> ScenarioApplicability:
+    """SG-09: one payment reported through both the browser callback and the webhook."""
+
+    assertion_keys = (SG09_CALLBACK_FIRST_ASSERTION_KEY, SG09_WEBHOOK_FIRST_ASSERTION_KEY)
+    webhook_controls = tuple(
+        item for item in controls if item.ingress_kind == PaymentIngressKind.WEBHOOK
+    )
+    callback_controls = tuple(
+        item for item in controls if item.ingress_kind == PaymentIngressKind.CHECKOUT_CALLBACK
+    )
+    instances: list[ScenarioInstance] = []
+    for control in webhook_controls:
+        for callback in callback_controls:
+            if (
+                callback.customer_value_node_id != control.customer_value_node_id
+                or callback.customer_value_symbol_id != control.customer_value_symbol_id
+            ):
+                continue
+            discriminator = f"{control.control_id}:{callback.control_id}"
+            iid = scenario_instance_id(ScenarioId.SG_09.value, discriminator)
+            state, reasons = _duplicate_capture_state(graph, nodes, policy, control)
+            callback_ingress = nodes[callback.ingress_node_id].details
+            if state == ApplicabilityState.APPLICABLE:
+                if (
+                    not isinstance(callback_ingress, PaymentIngressDetails)
+                    or callback_ingress.checkout_request_binding is None
+                    or _relevant_diagnostics(graph, (callback,))
+                ):
+                    state = ApplicabilityState.INDETERMINATE
+                    reasons = _reason(ApplicabilityReasonCode.CHECKOUT_REQUEST_BINDING_UNRESOLVED)
+                else:
+                    reasons = _reason(
+                        ApplicabilityReasonCode.CHECKOUT_TARGET_LINK_AVAILABLE,
+                        _evidence(EvidenceReferenceKind.NORMAL_CONTROL, callback.control_id),
+                        _evidence(EvidenceReferenceKind.GRAPH_NODE, callback.ingress_node_id),
+                        _evidence(EvidenceReferenceKind.GRAPH_EDGE, callback.connectivity_edge_id),
+                        *reasons[0].evidence,
+                    )
+            instances.append(
+                _instance(
+                    ScenarioId.SG_09,
+                    discriminator,
+                    (
+                        _assertion(iid, key, AssertionRole.CORE, state, reasons, control)
+                        for key in assertion_keys
+                    ),
+                    ingress=nodes[control.ingress_node_id],
+                    control=control,
+                    companion=callback,
+                )
+            )
+    if not instances:
+        iid = scenario_instance_id(ScenarioId.SG_09.value, "catalog")
+        if not checkout_ingresses:
+            state, reasons = (
+                ApplicabilityState.NOT_APPLICABLE,
+                _reason(ApplicabilityReasonCode.CHECKOUT_SURFACE_REQUIRED),
+            )
+        elif not webhook_controls:
+            state, reasons = _fallback_state(graph, resolution, webhook_ingresses)
+        else:
+            state, reasons = _fallback_state(graph, resolution, checkout_ingresses)
+            if state == ApplicabilityState.NOT_APPLICABLE:
+                reasons = _reason(ApplicabilityReasonCode.CHECKOUT_VALUE_PATH_ABSENT)
+        instances.append(
+            _instance(
+                ScenarioId.SG_09,
+                "catalog",
+                (
+                    _assertion(iid, key, AssertionRole.CORE, state, reasons)
+                    for key in assertion_keys
+                ),
+            )
+        )
+    return _scenario(ScenarioId.SG_09, instances)
+
+
+def _crash_recovery_state(
+    policy: MerchantPolicyAssessment,
+) -> tuple[ApplicabilityState, ApplicabilityReasonCode] | None:
+    assessment = policy.crash_recovery
+    if assessment is None or assessment.confirmed_policy is None:
+        return (
+            ApplicabilityState.NEEDS_INPUT,
+            ApplicabilityReasonCode.CRASH_RECOVERY_POLICY_REQUIRED,
+        )
+    if assessment.evidence_current is not True:
+        return ApplicabilityState.NEEDS_INPUT, ApplicabilityReasonCode.CRASH_RECOVERY_POLICY_STALE
+    if assessment.confirmed_policy != CrashRecoveryPolicy.WEBHOOK_REDELIVERY:
+        return ApplicabilityState.NOT_APPLICABLE, ApplicabilityReasonCode.CRASH_RECOVERY_IS_SEPARATE
+    return None
+
+
+def _worker_deployment_state(
+    policy: MerchantPolicyAssessment,
+) -> tuple[ApplicabilityState, ApplicabilityReasonCode] | None:
+    assessment = policy.worker_deployment
+    if assessment is None or assessment.confirmed_policy is None:
+        return (
+            ApplicabilityState.NEEDS_INPUT,
+            ApplicabilityReasonCode.WORKER_DEPLOYMENT_POLICY_REQUIRED,
+        )
+    if assessment.evidence_current is not True:
+        return (
+            ApplicabilityState.NEEDS_INPUT,
+            ApplicabilityReasonCode.WORKER_DEPLOYMENT_POLICY_STALE,
+        )
+    if assessment.confirmed_policy != WorkerDeploymentPolicy.MULTIPLE_WORKERS:
+        return ApplicabilityState.NOT_APPLICABLE, ApplicabilityReasonCode.SINGLE_WORKER_DEPLOYMENT
+    return None
+
+
+def _declared_fault_scenario(
+    scenario: ScenarioId,
+    assertion_key: str,
+    declaration: tuple[ApplicabilityState, ApplicabilityReasonCode] | None,
+    graph: PaymentSafetyGraphArtifact,
+    nodes: dict[str, GraphNode],
+    resolution: CustomerValueResolution | None,
+    policy: MerchantPolicyAssessment,
+    webhook_controls: tuple[NormalControlInstance, ...],
+    webhook_ingresses: tuple[GraphNode, ...],
+) -> ScenarioApplicability:
+    """SG-10 and SG-11 run only after the merchant declares the matching operating fact."""
+
+    instances: list[ScenarioInstance] = []
+    for control in webhook_controls:
+        iid = scenario_instance_id(scenario.value, control.control_id)
+        state, reasons = _duplicate_capture_state(graph, nodes, policy, control)
+        if state == ApplicabilityState.APPLICABLE and declaration is not None:
+            state = declaration[0]
+            reasons = _reason(
+                declaration[1], _evidence(EvidenceReferenceKind.NORMAL_CONTROL, control.control_id)
+            )
+        instances.append(
+            _instance(
+                scenario,
+                control.control_id,
+                (_assertion(iid, assertion_key, AssertionRole.OPTIONAL, state, reasons, control),),
+                ingress=nodes[control.ingress_node_id],
+                control=control,
+            )
+        )
+    if not instances:
+        state, reasons = _fallback_state(graph, resolution, webhook_ingresses)
+        iid = scenario_instance_id(scenario.value, "catalog")
+        instances.append(
+            _instance(
+                scenario,
+                "catalog",
+                (_assertion(iid, assertion_key, AssertionRole.OPTIONAL, state, reasons),),
+            )
+        )
+    return _scenario(scenario, instances)
 
 
 def _catalog_scenarios(
@@ -1347,6 +1561,34 @@ def _catalog_scenarios(
             )
         )
     scenarios.append(_scenario(ScenarioId.SG_08, sg08_instances))
+    scenarios.append(
+        _two_path_scenario(
+            graph,
+            nodes,
+            resolution,
+            policy,
+            controls,
+            webhook_ingresses,
+            checkout_ingresses,
+        )
+    )
+    for scenario, assertion_key, declaration in (
+        (ScenarioId.SG_10, SG10_ASSERTION_KEY, _crash_recovery_state(policy)),
+        (ScenarioId.SG_11, SG11_ASSERTION_KEY, _worker_deployment_state(policy)),
+    ):
+        scenarios.append(
+            _declared_fault_scenario(
+                scenario,
+                assertion_key,
+                declaration,
+                graph,
+                nodes,
+                resolution,
+                policy,
+                webhook_controls,
+                webhook_ingresses,
+            )
+        )
     return tuple(scenarios)
 
 

@@ -19,6 +19,7 @@ class RazorpayProtocolRuleId(StrEnum):
     WEBHOOK_RETRY_ON_UNSUCCESSFUL_ACK = "RZP-WEBHOOK-RETRY-ON-UNSUCCESSFUL-ACK-001"
     CHECKOUT_SERVER_SIGNATURE_VERIFICATION = "RZP-CHECKOUT-SERVER-SIGNATURE-VERIFICATION-001"
     CHECKOUT_SERVER_ORDER_ID = "RZP-CHECKOUT-SERVER-ORDER-ID-001"
+    CHECKOUT_RETURN_SEPARATE_FROM_WEBHOOK = "RZP-CHECKOUT-RETURN-SEPARATE-FROM-WEBHOOK-001"
     CAPTURE_BEFORE_FULFILMENT = "RZP-CAPTURE-BEFORE-FULFILMENT-001"
     LATE_AUTHORISATION_BUSINESS_POLICY = "RZP-LATE-AUTHORISATION-BUSINESS-POLICY-001"
 
@@ -36,6 +37,7 @@ _VERIFIED_ON = date(2026, 8, 25)
 _WEBHOOK_DOC = "https://razorpay.com/docs/webhooks/validate-test/"
 _PAYMENT_WEBHOOK_DOC = "https://razorpay.com/docs/webhooks/payments/"
 _WEBHOOK_BEST_PRACTICES = "https://razorpay.com/docs/webhooks/best-practices/"
+_WEBHOOK_OVERVIEW = "https://razorpay.com/docs/webhooks/"
 _CHECKOUT_DOC = (
     "https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/"
 )
@@ -116,6 +118,16 @@ RAZORPAY_PROTOCOL_FACTS = (
         source_url=_CHECKOUT_DOC,
         verified_on=date(2026, 8, 28),
         recognizer_ids=("SG-AST-SERVER-ORDER-BINDING-001",),
+    ),
+    RazorpayProtocolFact(
+        rule_id=RazorpayProtocolRuleId.CHECKOUT_RETURN_SEPARATE_FROM_WEBHOOK,
+        fact=(
+            "A Checkout callback_url receives the payment result as a browser POST and is not "
+            "a webhook; subscribed webhook events are delivered separately and asynchronously."
+        ),
+        source_url=_WEBHOOK_OVERVIEW,
+        verified_on=date(2026, 12, 27),
+        recognizer_ids=("SG-AST-CHECKOUT-SIGNATURE-001",),
     ),
     RazorpayProtocolFact(
         rule_id=RazorpayProtocolRuleId.CAPTURE_BEFORE_FULFILMENT,

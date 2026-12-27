@@ -1,4 +1,4 @@
-"""Corrected ticketing merchant for sequential duplicate and modeled retry proof."""
+"""The obvious fix: remember webhook event IDs. It passes SG-01 to SG-08 and is still wrong."""
 
 from __future__ import annotations
 

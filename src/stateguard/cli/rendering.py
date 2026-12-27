@@ -88,6 +88,24 @@ def render_analysis(result: ProjectAnalysisV1) -> tuple[str, ...]:
         "late_authorisation_policy: "
         + (late.confirmed_policy.value if late.confirmed_policy is not None else "UNCONFIRMED")
     )
+    recovery = result.policy.crash_recovery
+    deployment = result.policy.worker_deployment
+    lines.append(
+        "crash_recovery_policy: "
+        + (
+            recovery.confirmed_policy.value
+            if recovery and recovery.confirmed_policy
+            else "UNCONFIRMED"
+        )
+    )
+    lines.append(
+        "worker_deployment_policy: "
+        + (
+            deployment.confirmed_policy.value
+            if deployment and deployment.confirmed_policy
+            else "UNCONFIRMED"
+        )
+    )
     lines.extend(
         f"{scenario.scenario_id.value}: {scenario.state.value}"
         for scenario in result.applicability.scenarios

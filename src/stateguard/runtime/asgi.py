@@ -19,6 +19,7 @@ from .contracts import (
     AcknowledgementRuntimeTarget,
     IngressRuntimeBinding,
     ManagedAcknowledgementFailureMode,
+    ManagedValueFault,
     RuntimeObservationKind,
 )
 from .instrumentation import (
@@ -34,6 +35,7 @@ ASGIApp = Callable[
 ]
 _CORRELATION_HEADER = b"x-stateguard-request-id"
 _ACK_FAILURE_HEADER = b"x-stateguard-acknowledgement-failure"
+_VALUE_FAULT_HEADER = b"x-stateguard-value-fault"
 _REQUEST_ID = TypeAdapter(RuntimeRequestId)
 _GRAPH_NODE_ID = TypeAdapter(GraphNodeId)
 _DRIVER_REQUEST: ContextVar[RuntimeRequestId | None] = ContextVar(
@@ -41,6 +43,9 @@ _DRIVER_REQUEST: ContextVar[RuntimeRequestId | None] = ContextVar(
 )
 _ACK_FAILURE: ContextVar[tuple[ManagedAcknowledgementFailureMode, GraphNodeId] | None] = ContextVar(
     "stateguard_acknowledgement_failure", default=None
+)
+_VALUE_FAULT: ContextVar[ManagedValueFault | None] = ContextVar(
+    "stateguard_value_fault", default=None
 )
 
 
@@ -61,6 +66,7 @@ class CorrelationASGIWrapper:
             return
         request_id: RuntimeRequestId | None = None
         acknowledgement_failure: tuple[ManagedAcknowledgementFailureMode, GraphNodeId] | None = None
+        value_fault: ManagedValueFault | None = None
         headers: list[tuple[bytes, bytes]] = []
         for raw_name, raw_value in scope.get("headers", []):
             if raw_name.lower() == _CORRELATION_HEADER and request_id is None:
@@ -79,14 +85,22 @@ class CorrelationASGIWrapper:
                 except (UnicodeError, ValueError):
                     acknowledgement_failure = None
                 continue
+            if raw_name.lower() == _VALUE_FAULT_HEADER and value_fault is None:
+                try:
+                    value_fault = ManagedValueFault(raw_value.decode("ascii"))
+                except (UnicodeError, ValueError):
+                    value_fault = None
+                continue
             headers.append((raw_name, raw_value))
         sanitized_scope = dict(scope)
         sanitized_scope["headers"] = headers
         token = _DRIVER_REQUEST.set(request_id)
         acknowledgement_token = _ACK_FAILURE.set(acknowledgement_failure)
+        fault_token = _VALUE_FAULT.set(value_fault)
         try:
             await self.app(sanitized_scope, receive, send)
         finally:
+            _VALUE_FAULT.reset(fault_token)
             _ACK_FAILURE.reset(acknowledgement_token)
             _DRIVER_REQUEST.reset(token)
 
@@ -138,6 +152,7 @@ class ExactRouteASGIWrapper:
             request_id=request_id,
             ingress=self.ingress,
             normal_control_id=self.normal_control_id,
+            value_fault=_VALUE_FAULT.get(),
         )
         token = bind_runtime_request(context)
         response_status: int | None = None

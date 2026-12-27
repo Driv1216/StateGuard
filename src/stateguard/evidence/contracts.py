@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field, field_validator, model_validator
 
 from stateguard.applicability.contracts import (
+    FIRST_GENERATION_SCENARIOS,
     ApplicabilityReasonCode,
     ApplicabilityState,
     AssertionRole,
@@ -17,6 +18,7 @@ from stateguard.applicability.contracts import (
 from stateguard.contracts.common import (
     ArtifactFields,
     AssertionId,
+    ExtendedArtifactModel,
     FindingKey,
     FindingOccurrenceId,
     GraphEdgeId,
@@ -39,7 +41,12 @@ from stateguard.contracts.common import (
     VerificationRunId,
     normalize_relative_path,
 )
-from stateguard.contracts.config import FulfilmentPolicy, LateAuthorisationPolicy
+from stateguard.contracts.config import (
+    CrashRecoveryPolicy,
+    FulfilmentPolicy,
+    LateAuthorisationPolicy,
+    WorkerDeploymentPolicy,
+)
 from stateguard.contracts.identity import (
     assertion_id,
     canonical_json,
@@ -54,6 +61,8 @@ from stateguard.failure_lab.contracts import (
     GroundedScenarioInputReference,
     ScenarioResultReasonCode,
     ScenarioSafeInputReference,
+    SequenceOutcomeEvidence,
+    ValueFaultObservation,
     VerificationResultState,
 )
 from stateguard.grounding.contracts import (
@@ -88,9 +97,9 @@ class ComponentSchemaVersions(PersistedArtifactModel):
     structural_graph: Literal[2] = 2
     projected_graph: Literal[2] = 2
     semantics: Literal[2] = 2
-    applicability: Literal[2] = 2
+    applicability: Literal[2, 3] = 3
     runtime_capability: Literal[1] = 1
-    scenario_execution_result: Literal[2, 3] = 3
+    scenario_execution_result: Literal[2, 3, 4] = 4
     razorpay_rule_catalog: Literal[1] = 1
     razorpay_grounding: Literal[1] | None = None
 
@@ -124,13 +133,34 @@ class SemanticAuthoritySnapshot(PersistedArtifactModel):
         return self
 
 
-class PolicyAuthoritySnapshot(PersistedArtifactModel):
+_DECLARED_POLICY_FIELDS = frozenset(
+    {
+        "crash_recovery",
+        "crash_recovery_evidence_fingerprint",
+        "worker_deployment",
+        "worker_deployment_evidence_fingerprint",
+    }
+)
+
+
+class PolicyAuthoritySnapshot(ExtendedArtifactModel):
+    omitted_when_absent: ClassVar[frozenset[str]] = _DECLARED_POLICY_FIELDS | {
+        "crash_recovery_evidence_current",
+        "worker_deployment_evidence_current",
+    }
+
     fulfilment: FulfilmentPolicy | None = None
     fulfilment_evidence_fingerprint: Sha256Digest
     fulfilment_evidence_current: bool | None = None
     late_authorisation: LateAuthorisationPolicy | None = None
     late_authorisation_evidence_fingerprint: Sha256Digest
     late_authorisation_evidence_current: bool | None = None
+    crash_recovery: CrashRecoveryPolicy | None = None
+    crash_recovery_evidence_fingerprint: Sha256Digest | None = None
+    crash_recovery_evidence_current: bool | None = None
+    worker_deployment: WorkerDeploymentPolicy | None = None
+    worker_deployment_evidence_fingerprint: Sha256Digest | None = None
+    worker_deployment_evidence_current: bool | None = None
 
 
 class RazorpayRuleSnapshot(PersistedArtifactModel):
@@ -200,7 +230,16 @@ class ApplicabilityEvidenceSnapshot(PersistedArtifactModel):
         return self
 
 
-class CheckTargetReference(PersistedArtifactModel):
+class CheckTargetReference(ExtendedArtifactModel):
+    omitted_when_absent: ClassVar[frozenset[str]] = frozenset(
+        {
+            "companion_ingress_node_id",
+            "companion_route_registration_id",
+            "companion_ingress_symbol_id",
+            "companion_control_id",
+        }
+    )
+
     ingress_node_id: GraphNodeId | None = None
     route_registration_id: RouteRegistrationId | None = None
     ingress_symbol_id: SymbolId | None = None
@@ -210,6 +249,10 @@ class CheckTargetReference(PersistedArtifactModel):
     connectivity_edge_id: GraphEdgeId | None = None
     mutation_node_ids: tuple[GraphNodeId, ...] = ()
     acknowledgement_node_ids: tuple[GraphNodeId, ...] = ()
+    companion_ingress_node_id: GraphNodeId | None = None
+    companion_route_registration_id: RouteRegistrationId | None = None
+    companion_ingress_symbol_id: SymbolId | None = None
+    companion_control_id: NormalControlId | None = None
 
     @model_validator(mode="after")
     def validate_targets(self) -> CheckTargetReference:
@@ -294,7 +337,9 @@ class AcknowledgementInjectionEvidence(PersistedArtifactModel):
     injection_sequence: int = Field(ge=1)
 
 
-class RuntimeRequestEvidence(PersistedArtifactModel):
+class RuntimeRequestEvidence(ExtendedArtifactModel):
+    omitted_when_absent: ClassVar[frozenset[str]] = frozenset({"value_fault"})
+
     request_id: RuntimeRequestId
     ordinal: int = Field(ge=0)
     role: RequestRole
@@ -305,6 +350,7 @@ class RuntimeRequestEvidence(PersistedArtifactModel):
     customer: CustomerRuntimeEvidence | None = None
     mutations: tuple[MutationRuntimeEvidence, ...] = ()
     acknowledgement_injection: AcknowledgementInjectionEvidence | None = None
+    value_fault: ValueFaultObservation | None = None
 
     @model_validator(mode="after")
     def validate_projection(self) -> RuntimeRequestEvidence:
@@ -316,13 +362,20 @@ class RuntimeRequestEvidence(PersistedArtifactModel):
         return self
 
 
-class RuntimeEvidenceProjection(PersistedArtifactModel):
+class RuntimeEvidenceProjection(ExtendedArtifactModel):
+    omitted_when_absent: ClassVar[frozenset[str]] = frozenset(
+        {"companion_session_id", "companion_transcript_fingerprint", "sequence_outcome"}
+    )
+
     scenario_execution_id: ScenarioExecutionId
     runtime_session_id: RuntimeSessionId | None = None
     runtime_capability_fingerprint: Sha256Digest | None = None
     transcript_fingerprint: Sha256Digest | None = None
     requests: tuple[RuntimeRequestEvidence, ...] = ()
     diagnostics: tuple[RuntimeCapabilityReasonCode, ...] = ()
+    companion_session_id: RuntimeSessionId | None = None
+    companion_transcript_fingerprint: Sha256Digest | None = None
+    sequence_outcome: SequenceOutcomeEvidence | None = None
 
     @model_validator(mode="after")
     def validate_runtime(self) -> RuntimeEvidenceProjection:
@@ -337,17 +390,30 @@ class RuntimeEvidenceProjection(PersistedArtifactModel):
             self.runtime_session_id is None or self.runtime_capability_fingerprint is None
         ):
             raise ValueError("transcript evidence requires session and capability authority")
+        if (self.companion_session_id is None) != (self.companion_transcript_fingerprint is None):
+            raise ValueError("a companion session requires its sealed transcript")
+        if self.companion_session_id is not None and (
+            self.transcript_fingerprint is None
+            or self.companion_session_id == self.runtime_session_id
+        ):
+            raise ValueError("a companion session requires a distinct primary session")
         if len(self.diagnostics) != len(set(self.diagnostics)):
             raise ValueError("runtime diagnostic codes must be unique")
         return self
 
 
-class CheckPolicyAuthority(PersistedArtifactModel):
+class CheckPolicyAuthority(ExtendedArtifactModel):
+    omitted_when_absent: ClassVar[frozenset[str]] = _DECLARED_POLICY_FIELDS
+
     dimensions: tuple[PolicyDimension, ...] = ()
     fulfilment: FulfilmentPolicy | None = None
     fulfilment_evidence_fingerprint: Sha256Digest | None = None
     late_authorisation: LateAuthorisationPolicy | None = None
     late_authorisation_evidence_fingerprint: Sha256Digest | None = None
+    crash_recovery: CrashRecoveryPolicy | None = None
+    crash_recovery_evidence_fingerprint: Sha256Digest | None = None
+    worker_deployment: WorkerDeploymentPolicy | None = None
+    worker_deployment_evidence_fingerprint: Sha256Digest | None = None
 
     @model_validator(mode="after")
     def validate_dimensions(self) -> CheckPolicyAuthority:
@@ -360,6 +426,14 @@ class CheckPolicyAuthority(PersistedArtifactModel):
             self.late_authorisation_evidence_fingerprint is not None
         ):
             raise ValueError("late policy evidence must match declared usage")
+        if (PolicyDimension.CRASH_RECOVERY in dimensions) != (
+            self.crash_recovery_evidence_fingerprint is not None
+        ):
+            raise ValueError("crash-recovery policy evidence must match declared usage")
+        if (PolicyDimension.WORKER_DEPLOYMENT in dimensions) != (
+            self.worker_deployment_evidence_fingerprint is not None
+        ):
+            raise ValueError("worker-deployment policy evidence must match declared usage")
         return self
 
 
@@ -463,6 +537,14 @@ def build_verification_check_key(
         targets.connectivity_edge_id or "NO_CONNECTIVITY_EDGE",
         *targets.mutation_node_ids,
         *targets.acknowledgement_node_ids,
+        *(
+            (
+                targets.companion_ingress_node_id or "NO_COMPANION_INGRESS",
+                targets.companion_route_registration_id or "NO_COMPANION_ROUTE",
+            )
+            if targets.companion_control_id is not None
+            else ()
+        ),
         *policy_values,
     )
 
@@ -660,7 +742,7 @@ def summarize_checks(checks: tuple[VerificationCheck, ...]) -> VerificationRunSu
 
 def verification_run_fingerprint_payload(
     *,
-    schema_version: Literal[1, 2, 3],
+    schema_version: Literal[1, 2, 3, 4],
     producer_version: str,
     generated_at: datetime,
     run_id: VerificationRunId,
@@ -721,7 +803,7 @@ def verification_run_fingerprint_payload(
 
 class VerificationRun(ArtifactFields):
     artifact_type: Literal["VERIFICATION_RUN"] = "VERIFICATION_RUN"
-    schema_version: Literal[1, 2, 3] = 3
+    schema_version: Literal[1, 2, 3, 4] = 4
     run_id: VerificationRunId
     status: Literal[VerificationRunStatus.COMPLETED] = VerificationRunStatus.COMPLETED
     created_at: datetime
@@ -753,7 +835,7 @@ class VerificationRun(ArtifactFields):
             check.relevant_authority is not None for check in self.checks
         ):
             raise ValueError("schema-v1 verification checks cannot carry v2 authority")
-        if self.schema_version in {2, 3} and any(
+        if self.schema_version >= 2 and any(
             check.relevant_authority is None for check in self.checks
         ):
             raise ValueError("current verification checks require relevant authority")
@@ -767,6 +849,14 @@ class VerificationRun(ArtifactFields):
             and self.authority.schema_versions.scenario_execution_result != 3
         ):
             raise ValueError("schema-v3 verification requires scenario result schema v3")
+        if self.schema_version == 4:
+            if (
+                self.authority.schema_versions.scenario_execution_result != 4
+                or self.authority.schema_versions.applicability != 3
+            ):
+                raise ValueError("schema-v4 verification requires current component schemas")
+        elif any(check.scenario_id not in FIRST_GENERATION_SCENARIOS for check in self.checks):
+            raise ValueError("legacy verification runs cannot carry payment-sequence scenarios")
         grounding = self.authority.razorpay_grounding
         if grounding is not None:
             if (
@@ -859,6 +949,18 @@ class VerificationRun(ArtifactFields):
                 != self.authority.policy.late_authorisation_evidence_fingerprint
             ):
                 raise ValueError("check late-policy authority is inconsistent with its run")
+            if PolicyDimension.CRASH_RECOVERY in dimensions and (
+                check.policy_authority.crash_recovery != self.authority.policy.crash_recovery
+                or check.policy_authority.crash_recovery_evidence_fingerprint
+                != self.authority.policy.crash_recovery_evidence_fingerprint
+            ):
+                raise ValueError("check crash-recovery authority is inconsistent with its run")
+            if PolicyDimension.WORKER_DEPLOYMENT in dimensions and (
+                check.policy_authority.worker_deployment != self.authority.policy.worker_deployment
+                or check.policy_authority.worker_deployment_evidence_fingerprint
+                != self.authority.policy.worker_deployment_evidence_fingerprint
+            ):
+                raise ValueError("check worker-deployment authority is inconsistent with its run")
         if self.findings != derive_findings(self.run_id, self.checks):
             raise ValueError("findings must be derived exactly from normalized checks")
         if self.summary != summarize_checks(self.checks):

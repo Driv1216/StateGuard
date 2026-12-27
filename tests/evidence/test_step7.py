@@ -12,6 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from stateguard.applicability.contracts import (
+    FIRST_GENERATION_SCENARIOS,
     SG04_CUSTOMER_VALUE_ASSERTION_KEY,
     SG04_STATE_REGRESSION_ASSERTION_KEY,
     SG05_CUSTOMER_VALUE_ASSERTION_KEY,
@@ -43,6 +44,7 @@ from stateguard.evidence.contracts import (
     VerificationRunStatus,
     build_verification_check_key,
     derive_findings,
+    summarize_checks,
     verification_run_fingerprint_payload,
 )
 from stateguard.failure_lab.contracts import GroundedScenarioInputReference
@@ -413,7 +415,7 @@ def test_authorized_allowed_sg08_remains_visible_and_old_run_is_self_contained(
         fulfilment=FulfilmentPolicy.AUTHORIZED_ALLOWED,
     )
     run = create_verification_run(repository, config, created_at=NOW).artifact
-    assert run.schema_version == 3
+    assert run.schema_version == 4
     assert all(check.relevant_authority is not None for check in run.checks)
     sg08 = tuple(item for item in run.checks if item.scenario_id == ScenarioId.SG_08)
     assert sg08
@@ -432,6 +434,7 @@ def test_authorized_allowed_sg08_remains_visible_and_old_run_is_self_contained(
         (repository / ".stateguard" / name).write_text("{}\n", encoding="utf-8")
     assert load_verification_run(repository, run.run_id) == run
 
+    run = _first_generation_part(run)
     v2_authority = run.authority.model_copy(
         update={
             "schema_versions": run.authority.schema_versions.model_copy(
@@ -459,6 +462,57 @@ def test_authorized_allowed_sg08_remains_visible_and_old_run_is_self_contained(
         run_fingerprint=fingerprint_json(v2_payload),
     )
     assert VerificationRun.model_validate_json(v2.model_dump_json()) == v2
+
+
+def test_a_stored_schema_v3_run_keeps_its_fingerprint() -> None:
+    stored = Path(__file__).resolve().parents[1] / "fixtures" / "runs" / "schema_v3.json"
+    run = VerificationRun.model_validate_json(stored.read_text(encoding="utf-8"))
+    assert run.schema_version == 3
+    assert run.authority.schema_versions.applicability == 2
+    assert run.summary.verified_fail == 2
+    assert VerificationRun.model_validate_json(run.model_dump_json()) == run
+
+
+def test_legacy_runs_cannot_claim_sequence_scenarios(tmp_path: Path) -> None:
+    repository, config = _repository(tmp_path, managed=False)
+    _confirm_authority(repository, config)
+    run = create_verification_run(repository, config, created_at=NOW).artifact
+    old = run.model_copy(
+        update={
+            "schema_version": 2,
+            "authority": run.authority.model_copy(
+                update={
+                    "schema_versions": run.authority.schema_versions.model_copy(
+                        update={"scenario_execution_result": 2, "razorpay_grounding": None}
+                    )
+                }
+            ),
+        }
+    )
+    with pytest.raises(ValidationError, match="cannot carry payment-sequence scenarios"):
+        VerificationRun.model_validate_json(old.model_dump_json())
+
+
+def _first_generation_part(run: VerificationRun) -> VerificationRun:
+    """What the same run looked like before the payment-sequence scenarios existed."""
+
+    checks = tuple(item for item in run.checks if item.scenario_id in FIRST_GENERATION_SCENARIOS)
+    kept = {item.check_id for item in checks}
+    rules = {rule for item in checks for rule in item.razorpay_rule_ids}
+    snapshot = run.authority.razorpay_rules
+    referenced = tuple(item for item in snapshot.referenced_rules if item.rule_id in rules)
+    return run.model_copy(
+        update={
+            "authority": run.authority.model_copy(
+                update={
+                    "razorpay_rules": snapshot.model_copy(update={"referenced_rules": referenced})
+                }
+            ),
+            "checks": checks,
+            "findings": tuple(item for item in run.findings if item.check_id in kept),
+            "summary": summarize_checks(checks),
+        }
+    )
 
 
 def test_key_dimensions_and_invariant_version_are_explicit(
@@ -521,7 +575,9 @@ def test_storage_rejects_tampering_corrupt_final_runs_and_symlinks(
     with pytest.raises(ValueError, match="invalid verification run ID"):
         load_verification_run(repository, "../../outside")
 
-    legacy_payload = json.loads(original)
+    current = run
+    run = _first_generation_part(run)
+    legacy_payload = json.loads(run.model_dump_json())
     legacy_payload["schema_version"] = 1
     for check in legacy_payload["checks"]:
         check.pop("relevant_authority")
@@ -546,6 +602,7 @@ def test_storage_rejects_tampering_corrupt_final_runs_and_symlinks(
     legacy = load_verification_run(repository, run.run_id)
     assert legacy.schema_version == 1
     assert all(check.relevant_authority is None for check in legacy.checks)
+    run = current
     path.write_text(original, encoding="utf-8")
 
     payload = json.loads(original)

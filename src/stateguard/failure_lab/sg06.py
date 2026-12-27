@@ -60,12 +60,12 @@ class PreparedSG06Requests:
         return "PreparedSG06Requests(<redacted request material>)"
 
 
-def _signature(order_id: str, payment_id: str, secret: str) -> str:
+def sign_checkout_payment(order_id: str, payment_id: str, secret: str) -> str:
     message = f"{order_id}|{payment_id}".encode()
     return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
 
-def _render(
+def render_checkout_request(
     binding: CheckoutRequestBinding,
     values: Mapping[str, str],
 ) -> tuple[PreparedCheckoutRequest, str]:
@@ -113,15 +113,15 @@ def prepare_sg06_requests(
     tampered_values = {
         "razorpay_payment_id": payment_id,
         "razorpay_order_id": attacker_order_id,
-        "razorpay_signature": _signature(attacker_order_id, payment_id, secret),
+        "razorpay_signature": sign_checkout_payment(attacker_order_id, payment_id, secret),
     }
     valid_values = {
         "razorpay_payment_id": payment_id,
         "razorpay_order_id": server_order_id,
-        "razorpay_signature": _signature(server_order_id, payment_id, secret),
+        "razorpay_signature": sign_checkout_payment(server_order_id, payment_id, secret),
     }
-    tampered, tampered_fp = _render(binding, tampered_values)
-    valid, valid_fp = _render(binding, valid_values)
+    tampered, tampered_fp = render_checkout_request(binding, tampered_values)
+    valid, valid_fp = render_checkout_request(binding, valid_values)
     context_fp = fingerprint_json(
         {
             "payment_id": payment_id,

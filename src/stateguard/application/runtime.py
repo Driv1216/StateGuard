@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,6 +40,7 @@ from stateguard.runtime.session import (
     ManagedRuntimeSession,
     RuntimeSessionError,
 )
+from stateguard.runtime.worker import EffectProbePlan
 from stateguard.workspace.config import load_config
 from stateguard.workspace.runtime_artifacts import write_runtime_artifact
 
@@ -71,12 +73,17 @@ def open_runtime_session(
     config_path: Path,
     *,
     generated_at: datetime | None = None,
+    host_environment_overrides: Mapping[str, str] | None = None,
+    analyzed: ApplicabilityUseCaseResult | None = None,
+    effect_probe: EffectProbePlan | None = None,
 ) -> RuntimeSessionOpenResult:
     """Open a freshly assessed session for Step 6 without persisting observations."""
 
     timestamp = generated_at or datetime.now(UTC)
     config = load_config(config_path)
-    applicability_result = analyze_applicability(
+    # The worker re-checks source and configuration itself, so a caller that opens many
+    # sessions may reuse one analysis: drift still fails the session as stale.
+    applicability_result = analyzed or analyze_applicability(
         repository_root,
         config_path,
         generated_at=timestamp,
@@ -120,6 +127,8 @@ def open_runtime_session(
                     graph=snapshot.graph,
                     applicability=applicability,
                     plan=plan,
+                    host_environment_overrides=host_environment_overrides,
+                    effect_probe=effect_probe,
                 )
                 session = started.session
                 attachments = started.attachments

@@ -5,13 +5,16 @@ from __future__ import annotations
 import argparse
 import asyncio
 import importlib
+import inspect
+import json
 import os
 import queue
 import socket
 import sys
 import threading
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from pydantic import Field
 
@@ -29,6 +32,16 @@ from .instrumentation import ExactTraceEngine, ObservationCollector
 from .planning import build_runtime_target_plan
 from .routes import RouteAttachment, attach_exact_routes
 
+FAULT_TERMINATED_STATE = "FAULT_TERMINATED"
+FAULT_EXIT_CODE = 86
+
+
+class EffectProbePlan(PersistedArtifactModel):
+    """One module-level merchant function that counts delivered value for a payment."""
+
+    module_name: str = Field(min_length=1, max_length=512)
+    function_name: str = Field(min_length=1, max_length=512)
+
 
 class ManagedWorkerPlan(PersistedArtifactModel):
     repository_root: str = Field(min_length=1, max_length=4096)
@@ -40,6 +53,11 @@ class ManagedWorkerPlan(PersistedArtifactModel):
     status_path: str = Field(min_length=1, max_length=4096)
     stop_path: str = Field(min_length=1, max_length=4096)
     observation_path: str = Field(min_length=1, max_length=4096)
+    release_path: str = Field(min_length=1, max_length=4096)
+    probe_request_path: str = Field(min_length=1, max_length=4096)
+    probe_result_path: str = Field(min_length=1, max_length=4096)
+    hold_deadline_seconds: float = Field(gt=0, le=300)
+    effect_probe: EffectProbePlan | None = None
     source_index: SourceIndexArtifact
     structural_graph: PaymentSafetyGraphArtifact
     graph: PaymentSafetyGraphArtifact
@@ -98,6 +116,68 @@ class _ObservationWriter:
                     handle.flush()
         except BaseException:
             self.failed = True
+
+
+class _WorkerFaultController:
+    """Ends or pauses this worker at the exact point the trace engine reports."""
+
+    def __init__(
+        self,
+        *,
+        status_path: Path,
+        release_path: Path,
+        hold_deadline_seconds: float,
+        writer: _ObservationWriter,
+        collector: ObservationCollector,
+    ) -> None:
+        self.status_path = status_path
+        self.release_path = release_path
+        self.hold_deadline_seconds = hold_deadline_seconds
+        self.writer = writer
+        self.collector = collector
+
+    def terminate(self) -> NoReturn:
+        # Observations are sealed first so the kill itself leaves complete evidence.
+        self.writer.close()
+        events, complete, diagnostics = self.collector.snapshot()
+        _write_status(
+            self.status_path,
+            {
+                "state": FAULT_TERMINATED_STATE,
+                "complete": complete and not self.writer.failed,
+                "diagnostics": [item.value for item in diagnostics],
+                "event_count": len(events),
+            },
+        )
+        os._exit(FAULT_EXIT_CODE)
+
+    def hold(self) -> bool:
+        deadline = time.monotonic() + self.hold_deadline_seconds
+        while time.monotonic() < deadline:
+            if self.release_path.exists():
+                return True
+            time.sleep(0.002)
+        return False
+
+
+async def _answer_effect_probe(plan: ManagedWorkerPlan) -> None:
+    """Run the confirmed probe once. Only a non-negative integer counts as an answer."""
+
+    result: dict[str, Any] = {"count": None}
+    try:
+        request = json.loads(Path(plan.probe_request_path).read_text(encoding="utf-8"))
+        if plan.effect_probe is not None:
+            module = sys.modules.get(plan.effect_probe.module_name) or importlib.import_module(
+                plan.effect_probe.module_name
+            )
+            value = getattr(module, plan.effect_probe.function_name)(str(request["payment_id"]))
+            if inspect.isawaitable(value):
+                value = await value
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                result["count"] = value
+    except Exception:
+        result["count"] = None
+    _write_status(Path(plan.probe_result_path), result)
 
 
 def _import_target(plan: ManagedWorkerPlan) -> Any:
@@ -173,6 +253,13 @@ async def _serve(plan: ManagedWorkerPlan) -> int:
             repository_root=repository_root,
             customers=prepared.customers,
             mutations=prepared.mutations,
+            fault_controller=_WorkerFaultController(
+                status_path=status_path,
+                release_path=Path(plan.release_path),
+                hold_deadline_seconds=plan.hold_deadline_seconds,
+                writer=writer,
+                collector=collector,
+            ),
         ):
             attachment = attach_exact_routes(
                 merchant_app,
@@ -214,7 +301,12 @@ async def _serve(plan: ManagedWorkerPlan) -> int:
                 },
             )
             stop_path = Path(plan.stop_path)
+            probe_request_path = Path(plan.probe_request_path)
+            probe_answered = False
             while not task.done() and not stop_path.exists():
+                if not probe_answered and probe_request_path.exists():
+                    probe_answered = True
+                    await _answer_effect_probe(plan)
                 await asyncio.sleep(0.02)
             if stop_path.exists():
                 server.should_exit = True

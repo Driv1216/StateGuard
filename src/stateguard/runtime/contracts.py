@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field, field_validator, model_validator
 
 from stateguard.contracts.common import (
     ArtifactFields,
+    ExtendedArtifactModel,
     FrameworkInstanceId,
     GraphEdgeId,
     GraphNodeId,
@@ -76,6 +77,8 @@ class RuntimeCapabilityReasonCode(StrEnum):
     SOURCE_STALE = "SOURCE_STALE"
     CONFIG_STALE = "CONFIG_STALE"
     CLEANUP_FAILED = "CLEANUP_FAILED"
+    VALUE_HOLD_DEADLINE_EXCEEDED = "VALUE_HOLD_DEADLINE_EXCEEDED"
+    VALUE_FAULT_UNAVAILABLE = "VALUE_FAULT_UNAVAILABLE"
 
 
 class RuntimeDiagnosticStage(StrEnum):
@@ -103,6 +106,9 @@ class RuntimeObservationKind(StrEnum):
     CUSTOMER_VALUE_ENTERED = "CUSTOMER_VALUE_ENTERED"
     CUSTOMER_VALUE_RETURNED_NORMALLY = "CUSTOMER_VALUE_RETURNED_NORMALLY"
     CUSTOMER_VALUE_EXCEPTION_ESCAPED = "CUSTOMER_VALUE_EXCEPTION_ESCAPED"
+    CUSTOMER_VALUE_HOLD_STARTED = "CUSTOMER_VALUE_HOLD_STARTED"
+    CUSTOMER_VALUE_HOLD_RELEASED = "CUSTOMER_VALUE_HOLD_RELEASED"
+    CUSTOMER_VALUE_PROCESS_TERMINATED = "CUSTOMER_VALUE_PROCESS_TERMINATED"
     MERCHANT_ASSIGNMENT_INSTRUCTION_REACHED = "MERCHANT_ASSIGNMENT_INSTRUCTION_REACHED"
     MERCHANT_ASSIGNMENT_INSTRUCTION_COMPLETED_NORMALLY = (
         "MERCHANT_ASSIGNMENT_INSTRUCTION_COMPLETED_NORMALLY"
@@ -117,6 +123,13 @@ class RuntimeObservationKind(StrEnum):
 
 class ManagedAcknowledgementFailureMode(StrEnum):
     FORCE_NON_2XX_AFTER_SUCCESS = "FORCE_NON_2XX_AFTER_SUCCESS"
+
+
+class ManagedValueFault(StrEnum):
+    """A deliberate fault applied on the first entry to the customer-value target."""
+
+    TERMINATE_PROCESS_AT_ENTRY = "TERMINATE_PROCESS_AT_ENTRY"
+    HOLD_AT_ENTRY = "HOLD_AT_ENTRY"
 
 
 class RuntimeCapabilityAssessment(PersistedArtifactModel):
@@ -346,7 +359,9 @@ class RuntimeCapabilityArtifact(ArtifactFields):
         return self
 
 
-class RuntimeObservationEvent(PersistedArtifactModel):
+class RuntimeObservationEvent(ExtendedArtifactModel):
+    omitted_when_absent: ClassVar[frozenset[str]] = frozenset({"observed_at_ns"})
+
     session_id: RuntimeSessionId
     request_id: RuntimeRequestId
     sequence: int = Field(ge=1)
@@ -360,6 +375,9 @@ class RuntimeObservationEvent(PersistedArtifactModel):
     acknowledgement_node_id: GraphNodeId | None = None
     status_code: int | None = Field(default=None, ge=100, le=599)
     original_status_code: int | None = Field(default=None, ge=100, le=599)
+    # Host monotonic clock, which every local worker shares, so events from two
+    # workers can be placed on one timeline.
+    observed_at_ns: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def validate_target(self) -> RuntimeObservationEvent:
@@ -367,6 +385,9 @@ class RuntimeObservationEvent(PersistedArtifactModel):
             RuntimeObservationKind.CUSTOMER_VALUE_ENTERED,
             RuntimeObservationKind.CUSTOMER_VALUE_RETURNED_NORMALLY,
             RuntimeObservationKind.CUSTOMER_VALUE_EXCEPTION_ESCAPED,
+            RuntimeObservationKind.CUSTOMER_VALUE_HOLD_STARTED,
+            RuntimeObservationKind.CUSTOMER_VALUE_HOLD_RELEASED,
+            RuntimeObservationKind.CUSTOMER_VALUE_PROCESS_TERMINATED,
         }
         mutation = self.kind in {
             RuntimeObservationKind.MERCHANT_ASSIGNMENT_INSTRUCTION_REACHED,

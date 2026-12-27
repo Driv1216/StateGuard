@@ -61,6 +61,7 @@ from stateguard.failure_lab.contracts import (
     ScenarioRequestObservation,
     ScenarioResultReasonCode,
     ScenarioSafeInputReference,
+    SequenceOutcomeEvidence,
     VerificationResultState,
     scenario_result_fingerprint_payload,
 )
@@ -144,12 +145,12 @@ from stateguard.runtime.session import (
 )
 from stateguard.workspace.config import load_config
 
-_SECRET_CHILD_NAME = "STATEGUARD_TEST_WEBHOOK_SECRET"
-_CHECKOUT_SECRET_CHILD_NAME = "STATEGUARD_TEST_RAZORPAY_KEY_SECRET"
-_SERVER_ORDER_CHILD_NAME = "STATEGUARD_TEST_SERVER_ORDER_ID"
+WEBHOOK_SECRET_CHILD_NAME = "STATEGUARD_TEST_WEBHOOK_SECRET"
+CHECKOUT_SECRET_CHILD_NAME = "STATEGUARD_TEST_RAZORPAY_KEY_SECRET"
+SERVER_ORDER_CHILD_NAME = "STATEGUARD_TEST_SERVER_ORDER_ID"
 
 
-def _make_result(
+def build_scenario_result(
     *,
     generated_at: datetime,
     execution_id: ScenarioExecutionId,
@@ -163,6 +164,7 @@ def _make_result(
     input_reference: ScenarioSafeInputReference | None = None,
     request_observations: tuple[ScenarioObservation, ...] = (),
     runtime_diagnostics: tuple[RuntimeCapabilityReasonCode, ...] = (),
+    sequence_outcome: SequenceOutcomeEvidence | None = None,
 ) -> ScenarioExecutionResult:
     diagnostics = tuple(sorted(set(runtime_diagnostics)))
     payload = scenario_result_fingerprint_payload(
@@ -177,6 +179,7 @@ def _make_result(
         evidence_tier=evidence_tier,
         reason=reason,
         runtime_diagnostics=diagnostics,
+        sequence_outcome=sequence_outcome,
     )
     return ScenarioExecutionResult(
         producer_version=__version__,
@@ -199,7 +202,7 @@ def _make_sg02_result(
     request_observations: tuple[ScenarioRequestObservation, ...] = (),
     runtime_diagnostics: tuple[RuntimeCapabilityReasonCode, ...] = (),
 ) -> ScenarioExecutionResult:
-    return _make_result(
+    return build_scenario_result(
         generated_at=generated_at,
         execution_id=execution_id,
         scenario_id=ScenarioId.SG_02,
@@ -228,7 +231,7 @@ def _make_sg05_result(
     request_observations: tuple[ScenarioObservation, ...] = (),
     runtime_diagnostics: tuple[RuntimeCapabilityReasonCode, ...] = (),
 ) -> ScenarioExecutionResult:
-    return _make_result(
+    return build_scenario_result(
         generated_at=generated_at,
         execution_id=execution_id,
         scenario_id=ScenarioId.SG_05,
@@ -422,7 +425,7 @@ def _base_authority(
     )
 
 
-def _early_applicability_result(
+def early_applicability_result(
     state: ApplicabilityState,
 ) -> tuple[VerificationResultState, ScenarioResultReasonCode] | None:
     if state == ApplicabilityState.NOT_APPLICABLE:
@@ -443,7 +446,7 @@ def _early_applicability_result(
     return None
 
 
-def _capability_is_sufficient(
+def capability_is_sufficient(
     opened: RuntimeSessionOpenResult,
     normal_control_id: NormalControlId,
 ) -> bool:
@@ -496,7 +499,7 @@ def execute_sg01(
         normal_control_id,
     )
     if applicability.applicability_fingerprint != expected_applicability_fingerprint:
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -505,7 +508,7 @@ def execute_sg01(
             reason=ScenarioResultReasonCode.STALE_APPLICABILITY_AUTHORITY,
         )
     if instance is None:
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -513,10 +516,10 @@ def execute_sg01(
             result=VerificationResultState.UNVERIFIED,
             reason=ScenarioResultReasonCode.AUTHORITY_MISMATCH,
         )
-    early = _early_applicability_result(instance.state)
+    early = early_applicability_result(instance.state)
     if early is not None:
         result, reason = early
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -525,7 +528,7 @@ def execute_sg01(
             reason=reason,
         )
     if normal_control_id is None:
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -536,7 +539,7 @@ def execute_sg01(
 
     config = load_config(config_path)
     if not isinstance(config.runtime, ManagedRuntimeConfig):
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -545,10 +548,10 @@ def execute_sg01(
             reason=ScenarioResultReasonCode.RUNTIME_MODE_UNSUPPORTED,
         )
     expected_runtime_config_fingerprint = fingerprint_json(config.runtime)
-    host_secret_name = config.runtime.env_from_host.get(_SECRET_CHILD_NAME)
+    host_secret_name = config.runtime.env_from_host.get(WEBHOOK_SECRET_CHILD_NAME)
     secret = os.environ.get(host_secret_name, "") if host_secret_name is not None else ""
     if not secret:
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -560,7 +563,7 @@ def execute_sg01(
     try:
         opened = open_runtime_session(repository_root, config_path, generated_at=timestamp)
     except (OSError, ValueError):
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -583,7 +586,7 @@ def execute_sg01(
     ):
         if opened.session is not None:
             opened.session.close(opened.artifact.capability_fingerprint)
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -596,7 +599,7 @@ def execute_sg01(
     if reopened_instance != instance:
         if opened.session is not None:
             opened.session.close(opened.artifact.capability_fingerprint)
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -605,7 +608,7 @@ def execute_sg01(
             reason=ScenarioResultReasonCode.AUTHORITY_MISMATCH,
         )
     if not isinstance(opened.session, ManagedRuntimeSession):
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -621,7 +624,7 @@ def execute_sg01(
     request_failure: RuntimeCapabilityReasonCode | None = None
     transcript: RuntimeObservationTranscript | None = None
     close_failed = False
-    capability_sufficient = _capability_is_sufficient(opened, normal_control_id)
+    capability_sufficient = capability_is_sufficient(opened, normal_control_id)
     try:
         if capability_sufficient:
             target = next(
@@ -659,7 +662,7 @@ def execute_sg01(
         except (OSError, ValueError):
             close_failed = True
     if close_failed or transcript is None:
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -685,7 +688,7 @@ def execute_sg01(
         transcript_fingerprint=transcript.transcript_fingerprint,
     )
     if not capability_sufficient:
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -695,7 +698,7 @@ def execute_sg01(
             runtime_diagnostics=runtime_diagnostics,
         )
     if request_result is None or prepared is None:
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -707,7 +710,7 @@ def execute_sg01(
     try:
         validate_observation_transcript(opened.artifact, transcript)
     except RuntimeTranscriptMismatchError:
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -718,7 +721,7 @@ def execute_sg01(
             runtime_diagnostics=runtime_diagnostics,
         )
     if transcript.diagnostics:
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -742,7 +745,7 @@ def execute_sg01(
         for item in transcript.events
     )
     if request_ids != {request_result.request_id} or cross_control:
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             assertion=selected_assertion,
@@ -760,7 +763,7 @@ def execute_sg01(
         http_status_code=request_result.response.status_code,
     )
     result, evidence_tier, reason = evaluate_observations(summary)
-    return _make_result(
+    return build_scenario_result(
         generated_at=timestamp,
         execution_id=execution_id,
         assertion=selected_assertion,
@@ -823,7 +826,7 @@ def execute_sg02(
             result=VerificationResultState.UNVERIFIED,
             reason=ScenarioResultReasonCode.AUTHORITY_MISMATCH,
         )
-    early = _early_applicability_result(instance.state)
+    early = early_applicability_result(instance.state)
     if early is not None:
         result, reason = early
         return _make_sg02_result(
@@ -855,7 +858,7 @@ def execute_sg02(
             reason=ScenarioResultReasonCode.RUNTIME_MODE_UNSUPPORTED,
         )
     expected_runtime_config_fingerprint = fingerprint_json(config.runtime)
-    host_secret_name = config.runtime.env_from_host.get(_SECRET_CHILD_NAME)
+    host_secret_name = config.runtime.env_from_host.get(WEBHOOK_SECRET_CHILD_NAME)
     secret = os.environ.get(host_secret_name, "") if host_secret_name is not None else ""
     if not secret:
         return _make_sg02_result(
@@ -926,7 +929,7 @@ def execute_sg02(
         )
 
     prepared = None
-    capability_sufficient = _capability_is_sufficient(opened, normal_control_id)
+    capability_sufficient = capability_is_sufficient(opened, normal_control_id)
     target = (
         next(
             item
@@ -1205,7 +1208,7 @@ def execute_sg05(
     applicable_keys: list[str] = []
     for key in assertion_keys:
         assertion = assertions[key]
-        early = _early_applicability_result(assertion.state)
+        early = early_applicability_result(assertion.state)
         if early is None:
             applicable_keys.append(key)
             continue
@@ -1245,7 +1248,7 @@ def execute_sg05(
     if not isinstance(config.runtime, ManagedRuntimeConfig):
         return add_unverified_for_applicable(ScenarioResultReasonCode.RUNTIME_MODE_UNSUPPORTED)
     expected_runtime_config_fingerprint = fingerprint_json(config.runtime)
-    host_secret_name = config.runtime.env_from_host.get(_SECRET_CHILD_NAME)
+    host_secret_name = config.runtime.env_from_host.get(WEBHOOK_SECRET_CHILD_NAME)
     secret = os.environ.get(host_secret_name, "") if host_secret_name is not None else ""
     if not secret:
         return add_unverified_for_applicable(ScenarioResultReasonCode.WEBHOOK_SECRET_UNAVAILABLE)
@@ -1605,7 +1608,7 @@ def execute_sg07(
         observations: tuple[ScenarioRequestObservation, ...] = (),
         diagnostics: tuple[RuntimeCapabilityReasonCode, ...] = (),
     ) -> ScenarioExecutionResult:
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             scenario_id=ScenarioId.SG_07,
@@ -1629,7 +1632,7 @@ def execute_sg07(
         return result(
             VerificationResultState.UNVERIFIED, ScenarioResultReasonCode.AUTHORITY_MISMATCH
         )
-    early = _early_applicability_result(instance.assertions[0].state)
+    early = early_applicability_result(instance.assertions[0].state)
     if early is not None:
         return result(*early)
     config = load_config(config_path)
@@ -1639,7 +1642,7 @@ def execute_sg07(
             ScenarioResultReasonCode.RUNTIME_MODE_UNSUPPORTED,
         )
     expected_runtime_config_fingerprint = fingerprint_json(config.runtime)
-    host_secret_name = config.runtime.env_from_host.get(_SECRET_CHILD_NAME)
+    host_secret_name = config.runtime.env_from_host.get(WEBHOOK_SECRET_CHILD_NAME)
     secret = os.environ.get(host_secret_name, "") if host_secret_name else ""
     if not secret:
         return result(
@@ -1687,7 +1690,7 @@ def execute_sg07(
         for item in opened.artifact.customer_values
         if item.target.normal_control_id == normal_control_id
     )
-    capability_sufficient = _capability_is_sufficient(opened, normal_control_id)
+    capability_sufficient = capability_is_sufficient(opened, normal_control_id)
     requests: tuple[_ManagedRequestSpec, ...] = ()
     prepared = None
     if capability_sufficient and len(targets) == 1:
@@ -1851,7 +1854,7 @@ def execute_sg04(
     ) -> None:
         assertion = assertions.get(key)
         selected = assertion.assertion_id if assertion else assertion_id(scenario_instance_id, key)
-        results[key] = _make_result(
+        results[key] = build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             scenario_id=ScenarioId.SG_04,
@@ -1887,7 +1890,7 @@ def execute_sg04(
         return ordered()
     applicable: list[str] = []
     for key in keys:
-        early = _early_applicability_result(assertions[key].state)
+        early = early_applicability_result(assertions[key].state)
         if early is None:
             applicable.append(key)
         else:
@@ -1925,7 +1928,7 @@ def execute_sg04(
     if not isinstance(config.runtime, ManagedRuntimeConfig):
         return unverified(ScenarioResultReasonCode.RUNTIME_MODE_UNSUPPORTED)
     expected_runtime_config_fingerprint = fingerprint_json(config.runtime)
-    host_secret_name = config.runtime.env_from_host.get(_SECRET_CHILD_NAME)
+    host_secret_name = config.runtime.env_from_host.get(WEBHOOK_SECRET_CHILD_NAME)
     secret = os.environ.get(host_secret_name, "") if host_secret_name else ""
     if not secret:
         return unverified(ScenarioResultReasonCode.WEBHOOK_SECRET_UNAVAILABLE)
@@ -2231,7 +2234,7 @@ def execute_sg03(
         observations: tuple[ScenarioRequestObservation, ...] = (),
         diagnostics: tuple[RuntimeCapabilityReasonCode, ...] = (),
     ) -> ScenarioExecutionResult:
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             scenario_id=ScenarioId.SG_03,
@@ -2262,7 +2265,7 @@ def execute_sg03(
             VerificationResultState.UNVERIFIED,
             ScenarioResultReasonCode.AUTHORITY_MISMATCH,
         )
-    early = _early_applicability_result(assertion.state)
+    early = early_applicability_result(assertion.state)
     if early is not None:
         return result(*early)
 
@@ -2273,7 +2276,7 @@ def execute_sg03(
             ScenarioResultReasonCode.RUNTIME_MODE_UNSUPPORTED,
         )
     expected_runtime_config_fingerprint = fingerprint_json(config.runtime)
-    host_secret_name = config.runtime.env_from_host.get(_SECRET_CHILD_NAME)
+    host_secret_name = config.runtime.env_from_host.get(WEBHOOK_SECRET_CHILD_NAME)
     secret = os.environ.get(host_secret_name, "") if host_secret_name else ""
     if not secret:
         return result(
@@ -2342,7 +2345,7 @@ def execute_sg03(
         and item.timeline.state == RuntimeCapabilityState.COMPLETE
     )
     capability_sufficient = bool(
-        _capability_is_sufficient(opened, normal_control_id)
+        capability_is_sufficient(opened, normal_control_id)
         and len(targets) == 1
         and len(acknowledgements) == 1
         and acknowledgements[0].target.ingress == targets[0].target.ingress
@@ -2535,7 +2538,7 @@ def execute_sg08(
         observations: tuple[ScenarioRequestObservation, ...] = (),
         diagnostics: tuple[RuntimeCapabilityReasonCode, ...] = (),
     ) -> ScenarioExecutionResult:
-        return _make_result(
+        return build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             scenario_id=ScenarioId.SG_08,
@@ -2566,7 +2569,7 @@ def execute_sg08(
             ScenarioResultReasonCode.AUTHORITY_MISMATCH,
         )
     if normal_control_id is None:
-        early = tuple(_early_applicability_result(item.state) for item in assertions.values())
+        early = tuple(early_applicability_result(item.state) for item in assertions.values())
         if early and all(item is not None for item in early):
             return tuple(
                 result(key, *selected)
@@ -2586,7 +2589,7 @@ def execute_sg08(
             result(
                 key,
                 *(
-                    _early_applicability_result(assertions[key].state)
+                    early_applicability_result(assertions[key].state)
                     or (
                         VerificationResultState.UNVERIFIED,
                         ScenarioResultReasonCode.AUTHORITY_MISMATCH,
@@ -2603,7 +2606,7 @@ def execute_sg08(
             result(
                 key,
                 *(
-                    _early_applicability_result(assertions[key].state)
+                    early_applicability_result(assertions[key].state)
                     or (
                         VerificationResultState.UNVERIFIED,
                         ScenarioResultReasonCode.STALE_APPLICABILITY_AUTHORITY,
@@ -2638,7 +2641,7 @@ def execute_sg08(
         )
         for key, item in assertions.items()
         if item.state != ApplicabilityState.APPLICABLE
-        for early in (_early_applicability_result(item.state),)
+        for early in (early_applicability_result(item.state),)
     }
     if not applicable:
         return tuple(early_results[key] for key in keys)
@@ -2655,7 +2658,7 @@ def execute_sg08(
             for key in keys
         )
     expected_runtime_config_fingerprint = fingerprint_json(config.runtime)
-    host_secret_name = config.runtime.env_from_host.get(_SECRET_CHILD_NAME)
+    host_secret_name = config.runtime.env_from_host.get(WEBHOOK_SECRET_CHILD_NAME)
     secret = os.environ.get(host_secret_name, "") if host_secret_name else ""
     if not secret:
         return tuple(
@@ -2722,7 +2725,7 @@ def execute_sg08(
         if item.target.normal_control_id == normal_control_id
     )
     capability_sufficient = bool(
-        _capability_is_sufficient(opened, normal_control_id) and len(targets) == 1
+        capability_is_sufficient(opened, normal_control_id) and len(targets) == 1
     )
     include_capture = SG08_CAPTURE_ASSERTION_KEY in applicable
     prepared = (
@@ -2937,7 +2940,7 @@ def execute_sg06(
     ) -> None:
         assertion = assertions.get(key)
         selected = assertion.assertion_id if assertion else assertion_id(scenario_instance_id, key)
-        results[key] = _make_result(
+        results[key] = build_scenario_result(
             generated_at=timestamp,
             execution_id=execution_id,
             scenario_id=ScenarioId.SG_06,
@@ -2973,7 +2976,7 @@ def execute_sg06(
         return ordered()
     applicable: list[str] = []
     for key in keys:
-        early = _early_applicability_result(assertions[key].state)
+        early = early_applicability_result(assertions[key].state)
         if early is None:
             applicable.append(key)
         else:
@@ -3012,8 +3015,8 @@ def execute_sg06(
     if not isinstance(config.runtime, ManagedRuntimeConfig):
         return unverified(ScenarioResultReasonCode.RUNTIME_MODE_UNSUPPORTED)
     expected_runtime_config_fingerprint = fingerprint_json(config.runtime)
-    secret_host = config.runtime.env_from_host.get(_CHECKOUT_SECRET_CHILD_NAME)
-    order_host = config.runtime.env_from_host.get(_SERVER_ORDER_CHILD_NAME)
+    secret_host = config.runtime.env_from_host.get(CHECKOUT_SECRET_CHILD_NAME)
+    order_host = config.runtime.env_from_host.get(SERVER_ORDER_CHILD_NAME)
     secret = os.environ.get(secret_host, "") if secret_host else ""
     server_order = os.environ.get(order_host, "") if order_host else ""
     if not secret:

@@ -6,10 +6,18 @@ import re
 from enum import StrEnum
 from ipaddress import ip_address
 from pathlib import PurePosixPath
-from typing import Annotated, Literal
+from typing import Annotated, Any, ClassVar, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from .common import (
     ProjectId,
@@ -17,6 +25,7 @@ from .common import (
     SymbolId,
     is_cross_platform_absolute_path,
     normalize_relative_path,
+    omit_absent_fields,
 )
 
 _APP_TARGET = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$")
@@ -28,6 +37,16 @@ class ConfigModel(BaseModel):
     """Normalization-friendly boundary for user-authored configuration."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+
+class ExtendedConfigModel(ConfigModel):
+    """Configuration whose later optional fields keep existing fingerprints unchanged."""
+
+    omitted_when_absent: ClassVar[frozenset[str]] = frozenset()
+
+    @model_serializer(mode="wrap")
+    def serialize_present_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        return omit_absent_fields(handler(self), self.omitted_when_absent)
 
 
 class Framework(StrEnum):
@@ -157,8 +176,19 @@ class ConfirmedCustomerValueConfig(ConfigModel):
     basis: HumanResolutionBasis
 
 
-class SemanticsConfig(ConfigModel):
+class ConfirmedEffectProbeConfig(ConfigModel):
+    """A human-confirmed merchant function that counts delivered value for one payment."""
+
+    symbol_id: SymbolId
+    source_fingerprint: Sha256Digest
+    basis: HumanResolutionBasis
+
+
+class SemanticsConfig(ExtendedConfigModel):
+    omitted_when_absent: ClassVar[frozenset[str]] = frozenset({"effect_probe"})
+
     customer_value: ConfirmedCustomerValueConfig | None = None
+    effect_probe: ConfirmedEffectProbeConfig | None = None
 
 
 class FulfilmentPolicy(StrEnum):
@@ -171,6 +201,18 @@ class LateAuthorisationPolicy(StrEnum):
     DO_NOT_FULFIL = "DO_NOT_FULFIL"
 
 
+class CrashRecoveryPolicy(StrEnum):
+    """How the merchant recovers a payment whose processing died part-way."""
+
+    WEBHOOK_REDELIVERY = "WEBHOOK_REDELIVERY"
+    SEPARATE_PROCESS = "SEPARATE_PROCESS"
+
+
+class WorkerDeploymentPolicy(StrEnum):
+    MULTIPLE_WORKERS = "MULTIPLE_WORKERS"
+    SINGLE_WORKER = "SINGLE_WORKER"
+
+
 class ConfirmedFulfilmentPolicyConfig(ConfigModel):
     value: FulfilmentPolicy
     evidence_fingerprint: Sha256Digest
@@ -181,9 +223,25 @@ class ConfirmedLateAuthorisationPolicyConfig(ConfigModel):
     evidence_fingerprint: Sha256Digest
 
 
-class MerchantPolicyConfig(ConfigModel):
+class ConfirmedCrashRecoveryPolicyConfig(ConfigModel):
+    value: CrashRecoveryPolicy
+    evidence_fingerprint: Sha256Digest
+
+
+class ConfirmedWorkerDeploymentPolicyConfig(ConfigModel):
+    value: WorkerDeploymentPolicy
+    evidence_fingerprint: Sha256Digest
+
+
+class MerchantPolicyConfig(ExtendedConfigModel):
+    omitted_when_absent: ClassVar[frozenset[str]] = frozenset(
+        {"crash_recovery", "worker_deployment"}
+    )
+
     fulfilment: ConfirmedFulfilmentPolicyConfig | None = None
     late_authorisation: ConfirmedLateAuthorisationPolicyConfig | None = None
+    crash_recovery: ConfirmedCrashRecoveryPolicyConfig | None = None
+    worker_deployment: ConfirmedWorkerDeploymentPolicyConfig | None = None
 
 
 class RuntimeMode(StrEnum):

@@ -50,7 +50,7 @@ def reset(mode: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("vulnerable", "fixed"))
+    parser.add_argument("mode", choices=("vulnerable", "naive_fix", "hardened"))
     args = parser.parse_args()
     reset(args.mode)
     print(f"ticketing demo reset to {args.mode}; provider credentials were not read")

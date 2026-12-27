@@ -39,6 +39,11 @@ from stateguard.failure_lab.contracts import (
     ScenarioExecutionResult,
     ScenarioRequestObservation,
 )
+from stateguard.failure_lab.sequence import (
+    SG09_DEFINITION_FINGERPRINT,
+    SG10_DEFINITION_FINGERPRINT,
+    SG11_DEFINITION_FINGERPRINT,
+)
 from stateguard.failure_lab.sg01 import SG01_DEFINITION_FINGERPRINT
 from stateguard.failure_lab.sg02 import SG02_DEFINITION_FINGERPRINT
 from stateguard.failure_lab.sg03 import SG03_DEFINITION_FINGERPRINT
@@ -106,6 +111,9 @@ _SCENARIO_DEFINITION_FINGERPRINTS = {
     ScenarioId.SG_06: SG06_DEFINITION_FINGERPRINT,
     ScenarioId.SG_07: SG07_DEFINITION_FINGERPRINT,
     ScenarioId.SG_08: SG08_DEFINITION_FINGERPRINT,
+    ScenarioId.SG_09: SG09_DEFINITION_FINGERPRINT,
+    ScenarioId.SG_10: SG10_DEFINITION_FINGERPRINT,
+    ScenarioId.SG_11: SG11_DEFINITION_FINGERPRINT,
 }
 
 
@@ -231,6 +239,12 @@ def _target_reference(
         and observation.acknowledgement_failure is not None
     )
     ingress = nodes.get(instance.ingress_node_id) if instance.ingress_node_id is not None else None
+    companion = (
+        controls[instance.companion_control_id]
+        if instance.companion_control_id is not None
+        else None
+    )
+    companion_ingress = nodes.get(companion.ingress_node_id) if companion is not None else None
     return CheckTargetReference(
         ingress_node_id=instance.ingress_node_id,
         route_registration_id=instance.route_registration_id,
@@ -247,6 +261,14 @@ def _target_reference(
         ),
         mutation_node_ids=tuple(sorted(mutation_ids)),
         acknowledgement_node_ids=tuple(sorted(acknowledgement_ids)),
+        companion_ingress_node_id=companion.ingress_node_id if companion is not None else None,
+        companion_route_registration_id=(
+            companion.route_registration_id if companion is not None else None
+        ),
+        companion_ingress_symbol_id=(
+            companion_ingress.backing_symbol_id if companion_ingress is not None else None
+        ),
+        companion_control_id=companion.control_id if companion is not None else None,
     )
 
 
@@ -550,6 +572,7 @@ def _request_projection(
                     http_status_code=summary.http_status_code,
                     customer=customer,
                     acknowledgement_injection=acknowledgement,
+                    value_fault=observation.value_fault,
                 )
             )
         else:
@@ -584,6 +607,14 @@ def _check_policy(
     applicability: ScenarioApplicabilityArtifact,
 ) -> CheckPolicyAuthority:
     policy = applicability.policy
+    recovery = (
+        policy.crash_recovery if PolicyDimension.CRASH_RECOVERY in definition_dimensions else None
+    )
+    deployment = (
+        policy.worker_deployment
+        if PolicyDimension.WORKER_DEPLOYMENT in definition_dimensions
+        else None
+    )
     return CheckPolicyAuthority(
         dimensions=definition_dimensions,
         fulfilment=(
@@ -606,11 +637,21 @@ def _check_policy(
             if PolicyDimension.LATE_AUTHORISATION in definition_dimensions
             else None
         ),
+        crash_recovery=recovery.confirmed_policy if recovery is not None else None,
+        crash_recovery_evidence_fingerprint=(
+            recovery.evidence_fingerprint if recovery is not None else None
+        ),
+        worker_deployment=deployment.confirmed_policy if deployment is not None else None,
+        worker_deployment_evidence_fingerprint=(
+            deployment.evidence_fingerprint if deployment is not None else None
+        ),
     )
 
 
 def _policy_snapshot(applicability: ScenarioApplicabilityArtifact) -> PolicyAuthoritySnapshot:
     policy = applicability.policy
+    recovery = policy.crash_recovery
+    deployment = policy.worker_deployment
     return PolicyAuthoritySnapshot(
         fulfilment=policy.fulfilment.confirmed_policy,
         fulfilment_evidence_fingerprint=policy.fulfilment.evidence_fingerprint,
@@ -618,6 +659,20 @@ def _policy_snapshot(applicability: ScenarioApplicabilityArtifact) -> PolicyAuth
         late_authorisation=policy.late_authorisation.confirmed_policy,
         late_authorisation_evidence_fingerprint=(policy.late_authorisation.evidence_fingerprint),
         late_authorisation_evidence_current=policy.late_authorisation.evidence_current,
+        crash_recovery=recovery.confirmed_policy if recovery is not None else None,
+        crash_recovery_evidence_fingerprint=(
+            recovery.evidence_fingerprint if recovery is not None else None
+        ),
+        crash_recovery_evidence_current=(
+            recovery.evidence_current if recovery is not None else None
+        ),
+        worker_deployment=deployment.confirmed_policy if deployment is not None else None,
+        worker_deployment_evidence_fingerprint=(
+            deployment.evidence_fingerprint if deployment is not None else None
+        ),
+        worker_deployment_evidence_current=(
+            deployment.evidence_current if deployment is not None else None
+        ),
     )
 
 
@@ -754,6 +809,7 @@ def build_verification_run(
         for node_id in (
             targets.ingress_node_id,
             targets.customer_value_node_id,
+            targets.companion_ingress_node_id,
         ):
             if node_id is not None:
                 graph_node_ids.add(node_id)
@@ -831,6 +887,17 @@ def build_verification_run(
                     transcript_fingerprint=result.authority.transcript_fingerprint,
                     requests=runtime_requests,
                     diagnostics=result.runtime_diagnostics,
+                    companion_session_id=(
+                        result.authority.companion_session.runtime_session_id
+                        if result.authority.companion_session is not None
+                        else None
+                    ),
+                    companion_transcript_fingerprint=(
+                        result.authority.companion_session.transcript_fingerprint
+                        if result.authority.companion_session is not None
+                        else None
+                    ),
+                    sequence_outcome=result.sequence_outcome,
                 ),
                 result=result.result,
                 evidence_tier=evidence_tier,
@@ -912,7 +979,7 @@ def build_verification_run(
     findings = derive_findings(run_id, checks_tuple)
     summary = summarize_checks(checks_tuple)
     payload = verification_run_fingerprint_payload(
-        schema_version=3,
+        schema_version=4,
         producer_version=__version__,
         generated_at=completed_at,
         run_id=run_id,

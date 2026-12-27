@@ -12,6 +12,7 @@ from ruamel.yaml.comments import CommentedMap
 from stateguard.contracts.config import (
     AIConfig,
     ConfirmedCustomerValueConfig,
+    ConfirmedEffectProbeConfig,
     MerchantPolicyConfig,
     RuntimeConfig,
 )
@@ -85,7 +86,14 @@ def write_merchant_policy_confirmation(
 ) -> None:
     """Merge explicitly confirmed policy fields with a guarded comment-preserving edit."""
 
-    if update.fulfilment is None and update.late_authorisation is None:
+    if not any(
+        (
+            update.fulfilment,
+            update.late_authorisation,
+            update.crash_recovery,
+            update.worker_deployment,
+        )
+    ):
         raise ValueError("merchant policy update requires at least one explicit value")
     if path.is_symlink():
         raise ConfigLoadError("refusing to edit a symlinked configuration")
@@ -111,6 +119,8 @@ def write_merchant_policy_confirmation(
     for key, confirmation in (
         ("fulfilment", update.fulfilment),
         ("late_authorisation", update.late_authorisation),
+        ("crash_recovery", update.crash_recovery),
+        ("worker_deployment", update.worker_deployment),
     ):
         if confirmation is not None:
             policy[key] = CommentedMap(
@@ -140,15 +150,27 @@ def write_merchant_policy_confirmation(
             temporary.unlink()
 
 
+def write_effect_probe_confirmation(path: Path, confirmation: ConfirmedEffectProbeConfig) -> None:
+    """Replace only semantics.effect_probe, keeping the confirmed customer value."""
+
+    _write_owned_configuration_section(
+        path,
+        section="semantics",
+        payload={"effect_probe": confirmation.model_dump(mode="json")},
+        merge=True,
+    )
+
+
 def _write_owned_configuration_section(
     path: Path,
     *,
     section: str,
     payload: dict[str, object],
+    merge: bool = False,
 ) -> None:
-    """Guarded whole-section replacement for the two typed setup-owned sections."""
+    """Guarded replacement of one typed section, or of only the given keys inside it."""
 
-    if section not in {"ai", "runtime"}:  # pragma: no cover - private caller defense
+    if section not in {"ai", "runtime", "semantics"}:  # pragma: no cover - private caller defense
         raise ValueError("unsupported owned configuration section")
     if path.is_symlink():
         raise ConfigLoadError("refusing to edit a symlinked configuration")
@@ -165,7 +187,11 @@ def _write_owned_configuration_section(
         raise ConfigLoadError("configuration cannot be round-trip edited") from exc
     if not isinstance(document, CommentedMap):
         raise ConfigLoadError("configuration root must be a YAML mapping")
-    document[section] = CommentedMap(payload)
+    existing = document.get(section)
+    if merge and isinstance(existing, CommentedMap):
+        existing.update(payload)
+    else:
+        document[section] = CommentedMap(payload)
 
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=".tmp", dir=path.parent

@@ -18,6 +18,7 @@ from stateguard.application.failure_lab import (
     execute_sg07,
     execute_sg08,
 )
+from stateguard.application.sequence import execute_sequence_scenario, remeasure_with_effect_probe
 from stateguard.contracts.common import Sha256Digest
 from stateguard.contracts.config import StateGuardConfig
 from stateguard.contracts.identity import (
@@ -121,9 +122,18 @@ def _execute_instance(
                 generated_at=timestamp,
             ),
         )
-    return execute_sg08(
+    if scenario_id == ScenarioId.SG_08:
+        return execute_sg08(
+            repository_root,
+            config_path,
+            scenario_instance_id=instance.instance_id,
+            expected_applicability_fingerprint=applicability_fingerprint,
+            generated_at=timestamp,
+        )
+    return execute_sequence_scenario(
         repository_root,
         config_path,
+        scenario_id=scenario_id,
         scenario_instance_id=instance.instance_id,
         expected_applicability_fingerprint=applicability_fingerprint,
         generated_at=timestamp,
@@ -203,7 +213,8 @@ def create_verification_run(
     for scenario in scenarios:
         for instance in sorted(scenario.instances, key=lambda item: item.instance_id):
             results.extend(
-                _execute_instance(
+                remeasure_with_effect_probe(repository_root, config_path, initial, result)
+                for result in _execute_instance(
                     repository_root,
                     config_path,
                     scenario.scenario_id,

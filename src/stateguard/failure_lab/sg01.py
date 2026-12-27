@@ -56,7 +56,7 @@ def summarize_observations(
     *,
     request_id: RuntimeRequestId,
     normal_control_id: NormalControlId,
-    http_status_code: int,
+    http_status_code: int | None,
 ) -> CustomerTargetObservationSummary:
     correlated = tuple(item for item in events if item.request_id == request_id)
 

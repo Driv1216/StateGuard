@@ -13,6 +13,7 @@ from stateguard.application.applicability import (
     confirm_merchant_policy,
     inspect_applicability,
 )
+from stateguard.application.effect_probe import InvalidEffectProbeError, confirm_effect_probe
 from stateguard.application.remediation import (
     generate_remediation_assistance,
     verify_current_finding,
@@ -31,11 +32,13 @@ from stateguard.application.verification import (
 from stateguard.contracts.config import (
     AIConfig,
     BringYourOwnRuntimeConfig,
+    CrashRecoveryPolicy,
     FulfilmentPolicy,
     LateAuthorisationPolicy,
     ManagedRuntimeConfig,
     RuntimeConfig,
     RuntimeMode,
+    WorkerDeploymentPolicy,
 )
 from stateguard.control.contracts import (
     ConfigValidationV1,
@@ -115,6 +118,8 @@ def _translate_error(exc: Exception) -> Never:
         _raise_control(ControlErrorCode.RUN_NOT_FOUND)
     if isinstance(exc, VerificationRunArtifactError):
         _raise_control(ControlErrorCode.RUN_ARTIFACT_INVALID)
+    if isinstance(exc, InvalidEffectProbeError):
+        _raise_control(ControlErrorCode.INVALID_SEMANTIC_SELECTION)
     if isinstance(exc, RemediationNotEligibleError):
         _raise_control(ControlErrorCode.REMEDIATION_NOT_ELIGIBLE)
     if isinstance(exc, ModelProviderError):
@@ -227,6 +232,21 @@ class StateGuardControl:
             configured_late_authorisation_policy=(
                 policy.late_authorisation.value
                 if policy is not None and policy.late_authorisation is not None
+                else None
+            ),
+            configured_crash_recovery_policy=(
+                policy.crash_recovery.value
+                if policy is not None and policy.crash_recovery is not None
+                else None
+            ),
+            configured_worker_deployment_policy=(
+                policy.worker_deployment.value
+                if policy is not None and policy.worker_deployment is not None
+                else None
+            ),
+            configured_effect_probe_symbol_id=(
+                config.semantics.effect_probe.symbol_id
+                if config.semantics is not None and config.semantics.effect_probe is not None
                 else None
             ),
         )
@@ -458,6 +478,15 @@ class StateGuardControl:
             selection_options=self._semantic_selection_options(result),
         )
 
+    def confirm_effect_probe(self, selector: str) -> ProjectSetupV1:
+        """Record the merchant function that counts delivered value for one payment."""
+
+        try:
+            confirm_effect_probe(self._project_root, self._config_path, selector)
+        except Exception as exc:
+            _translate_error(exc)
+        return self.project_setup()
+
     def analyze_applicability(self) -> ScenarioApplicabilityArtifact:
         try:
             return analyze_applicability(self._project_root, self._config_path).artifact
@@ -469,8 +498,10 @@ class StateGuardControl:
         *,
         fulfilment: FulfilmentPolicy | None = None,
         late_authorisation: LateAuthorisationPolicy | None = None,
+        crash_recovery: CrashRecoveryPolicy | None = None,
+        worker_deployment: WorkerDeploymentPolicy | None = None,
     ) -> ScenarioApplicabilityArtifact:
-        if fulfilment is None and late_authorisation is None:
+        if not any((fulfilment, late_authorisation, crash_recovery, worker_deployment)):
             _raise_control(ControlErrorCode.INVALID_POLICY_CONFIRMATION)
         try:
             return confirm_merchant_policy(
@@ -478,6 +509,8 @@ class StateGuardControl:
                 self._config_path,
                 fulfilment=fulfilment,
                 late_authorisation=late_authorisation,
+                crash_recovery=crash_recovery,
+                worker_deployment=worker_deployment,
             ).artifact
         except Exception as exc:
             _translate_error(exc)

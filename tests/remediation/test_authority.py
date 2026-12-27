@@ -149,7 +149,7 @@ def test_context_separates_current_source_from_historical_only(
     assert "merchant_source" not in historical.provider_input
 
 
-@pytest.mark.parametrize("schema_version", [2, 3])
+@pytest.mark.parametrize("schema_version", [2, 3, 4])
 def test_current_schema_sg02_verified_fail_is_eligible_with_current_authority(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

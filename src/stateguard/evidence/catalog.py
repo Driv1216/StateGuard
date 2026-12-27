@@ -20,6 +20,10 @@ from stateguard.applicability.contracts import (
     SG08_CAPTURE_ASSERTION_KEY,
     SG08_LATE_POLICY_ASSERTION_KEY,
     SG08_PRECAPTURE_ASSERTION_KEY,
+    SG09_CALLBACK_FIRST_ASSERTION_KEY,
+    SG09_WEBHOOK_FIRST_ASSERTION_KEY,
+    SG10_ASSERTION_KEY,
+    SG11_ASSERTION_KEY,
     ScenarioId,
 )
 from stateguard.contracts.common import PersistedArtifactModel
@@ -41,11 +45,19 @@ class RequestRole(StrEnum):
     WEBHOOK_WITH_CALLBACK_OMITTED = "WEBHOOK_WITH_CALLBACK_OMITTED"
     MODELED_LATE_AUTHORIZED = "MODELED_LATE_AUTHORIZED"
     CAPTURED_THRESHOLD_CONTROL = "CAPTURED_THRESHOLD_CONTROL"
+    CAPTURED_DELIVERY = "CAPTURED_DELIVERY"
+    BROWSER_CALLBACK = "BROWSER_CALLBACK"
+    CRASHED_DELIVERY = "CRASHED_DELIVERY"
+    REDELIVERY = "REDELIVERY"
+    HELD_DELIVERY = "HELD_DELIVERY"
+    INFLIGHT_DELIVERY = "INFLIGHT_DELIVERY"
 
 
 class PolicyDimension(StrEnum):
     FULFILMENT = "FULFILMENT"
     LATE_AUTHORISATION = "LATE_AUTHORISATION"
+    CRASH_RECOVERY = "CRASH_RECOVERY"
+    WORKER_DEPLOYMENT = "WORKER_DEPLOYMENT"
 
 
 class AssertionDefinition(PersistedArtifactModel):
@@ -71,6 +83,13 @@ class AssertionDefinition(PersistedArtifactModel):
 _CAPTURE_RULES = (
     RazorpayProtocolRuleId.PAYMENT_CAPTURED_WEBHOOK_EVENT,
     RazorpayProtocolRuleId.WEBHOOK_SIGNATURE_RAW_BODY,
+)
+
+_TWO_PATH_RULES = (
+    *_CAPTURE_RULES,
+    RazorpayProtocolRuleId.CHECKOUT_RETURN_SEPARATE_FROM_WEBHOOK,
+    RazorpayProtocolRuleId.CHECKOUT_SERVER_SIGNATURE_VERIFICATION,
+    RazorpayProtocolRuleId.CHECKOUT_SERVER_ORDER_ID,
 )
 
 
@@ -267,6 +286,65 @@ ASSERTION_DEFINITIONS = (
             RazorpayProtocolRuleId.PAYMENT_CAPTURED_WEBHOOK_EVENT,
             RazorpayProtocolRuleId.LATE_AUTHORISATION_BUSINESS_POLICY,
             RazorpayProtocolRuleId.WEBHOOK_SIGNATURE_RAW_BODY,
+        ),
+    ),
+    AssertionDefinition(
+        scenario_id=ScenarioId.SG_09,
+        assertion_key=SG09_CALLBACK_FIRST_ASSERTION_KEY,
+        invariant_id="CALLBACK_THEN_WEBHOOK_VALUE_ONCE",
+        invariant_version=1,
+        expected_invariant=(
+            "When the browser callback arrives before the captured webhook for the same "
+            "payment, value is delivered once."
+        ),
+        request_roles=(RequestRole.BROWSER_CALLBACK, RequestRole.CAPTURED_DELIVERY),
+        policy_authority=(PolicyDimension.FULFILMENT,),
+        razorpay_rule_ids=_TWO_PATH_RULES,
+    ),
+    AssertionDefinition(
+        scenario_id=ScenarioId.SG_09,
+        assertion_key=SG09_WEBHOOK_FIRST_ASSERTION_KEY,
+        invariant_id="WEBHOOK_THEN_CALLBACK_VALUE_ONCE",
+        invariant_version=1,
+        expected_invariant=(
+            "When the captured webhook arrives before the browser callback for the same "
+            "payment, value is delivered once."
+        ),
+        request_roles=(RequestRole.CAPTURED_DELIVERY, RequestRole.BROWSER_CALLBACK),
+        policy_authority=(PolicyDimension.FULFILMENT,),
+        razorpay_rule_ids=_TWO_PATH_RULES,
+    ),
+    AssertionDefinition(
+        scenario_id=ScenarioId.SG_10,
+        assertion_key=SG10_ASSERTION_KEY,
+        invariant_id="REDELIVERY_AFTER_CRASH_VALUE_ONCE",
+        invariant_version=1,
+        expected_invariant=(
+            "When the process dies as it enters the customer-value target, redelivery of the "
+            "same event to a fresh process delivers value once."
+        ),
+        request_roles=(RequestRole.CRASHED_DELIVERY, RequestRole.REDELIVERY),
+        policy_authority=(PolicyDimension.FULFILMENT, PolicyDimension.CRASH_RECOVERY),
+        razorpay_rule_ids=(
+            *_CAPTURE_RULES,
+            RazorpayProtocolRuleId.WEBHOOK_RETRY_ON_UNSUCCESSFUL_ACK,
+        ),
+    ),
+    AssertionDefinition(
+        scenario_id=ScenarioId.SG_11,
+        assertion_key=SG11_ASSERTION_KEY,
+        invariant_id="INFLIGHT_DUPLICATE_NO_ADDED_VALUE",
+        invariant_version=1,
+        expected_invariant=(
+            "When the same event reaches a second worker while the first is inside the "
+            "customer-value target, that overlap delivers value once."
+        ),
+        request_roles=(RequestRole.HELD_DELIVERY, RequestRole.INFLIGHT_DELIVERY),
+        policy_authority=(PolicyDimension.FULFILMENT, PolicyDimension.WORKER_DEPLOYMENT),
+        razorpay_rule_ids=(
+            *_CAPTURE_RULES,
+            RazorpayProtocolRuleId.WEBHOOK_DUPLICATE_DELIVERY,
+            RazorpayProtocolRuleId.WEBHOOK_RETRY_ON_UNSUCCESSFUL_ACK,
         ),
     ),
 )

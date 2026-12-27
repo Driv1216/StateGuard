@@ -153,7 +153,7 @@ def test_ticketing_fix_preserves_structural_customer_call_edges(
         if item.kind == GraphEdgeKind.CALLS and item.target_node_id in customer_ids
     }
 
-    shutil.copyfile(repository / "templates" / "main.fixed.py", repository / "app" / "main.py")
+    shutil.copyfile(repository / "templates" / "main.naive_fix.py", repository / "app" / "main.py")
     fixed_semantic = asyncio.run(
         confirm_customer_value(
             repository,
@@ -194,7 +194,7 @@ def test_reset_is_bounded_repeatable_and_does_not_read_provider_key(
     environment = {**os.environ, "GEMINI_API_KEY": secret}
 
     fixed = subprocess.run(
-        [sys.executable, "reset_demo.py", "fixed"],
+        [sys.executable, "reset_demo.py", "naive_fix"],
         cwd=repository,
         env=environment,
         check=True,
@@ -203,12 +203,12 @@ def test_reset_is_bounded_repeatable_and_does_not_read_provider_key(
     )
     assert secret not in fixed.stdout + fixed.stderr
     assert (repository / "app" / "main.py").read_bytes() == (
-        repository / "templates" / "main.fixed.py"
+        repository / "templates" / "main.naive_fix.py"
     ).read_bytes()
 
     first = (repository / "app" / "main.py").read_bytes()
     subprocess.run(
-        [sys.executable, "reset_demo.py", "fixed"],
+        [sys.executable, "reset_demo.py", "naive_fix"],
         cwd=repository,
         env=environment,
         check=True,

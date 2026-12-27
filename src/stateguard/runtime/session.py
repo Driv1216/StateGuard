@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from ipaddress import ip_address
 from pathlib import Path
@@ -49,6 +50,7 @@ from .capability import (
 from .contracts import (
     IngressRuntimeBinding,
     ManagedAcknowledgementFailureMode,
+    ManagedValueFault,
     RuntimeCapabilityReasonCode,
     RuntimeObservationEvent,
     RuntimeObservationKind,
@@ -57,7 +59,14 @@ from .contracts import (
 from .instrumentation import ObservationCollector, RuntimeRequestContext
 from .planning import RuntimeTargetPlan
 from .routes import RouteAttachment
-from .worker import ManagedWorkerPlan
+from .worker import (
+    FAULT_EXIT_CODE,
+    FAULT_TERMINATED_STATE,
+    EffectProbePlan,
+    ManagedWorkerPlan,
+)
+
+_HOLD_DEADLINE_SHARE = 0.8
 
 
 class RuntimeSessionError(RuntimeError):
@@ -78,7 +87,20 @@ class RuntimeRequestResult:
     response: httpx.Response
 
 
-def _sanitized_environment(env_from_host: dict[str, str]) -> dict[str, str]:
+@dataclass(frozen=True)
+class TerminatedRequestResult:
+    """A request sent to a worker that was told to die inside the value target."""
+
+    request_id: RuntimeRequestId
+    binding: IngressRuntimeBinding
+    terminated: bool
+    status_code: int | None
+
+
+def _sanitized_environment(
+    env_from_host: dict[str, str],
+    host_overrides: Mapping[str, str] | None = None,
+) -> dict[str, str]:
     safe_names = {
         "PATH",
         "LANG",
@@ -91,6 +113,9 @@ def _sanitized_environment(env_from_host: dict[str, str]) -> dict[str, str]:
     }
     result = {name: os.environ[name] for name in safe_names if name in os.environ}
     for child_name, host_name in env_from_host.items():
+        if host_overrides is not None and host_name in host_overrides:
+            result[child_name] = host_overrides[host_name]
+            continue
         if host_name not in os.environ:
             raise RuntimeSessionError(
                 RuntimeCapabilityReasonCode.RUNTIME_DEPENDENCY_MISSING,
@@ -184,6 +209,7 @@ class ManagedRuntimeSession:
         self._closed = False
         self._complete = True
         self._diagnostics: set[RuntimeCapabilityReasonCode] = set()
+        self._fault_terminated = False
 
     @classmethod
     def start(
@@ -199,6 +225,8 @@ class ManagedRuntimeSession:
         graph: PaymentSafetyGraphArtifact,
         applicability: ScenarioApplicabilityArtifact,
         plan: RuntimeTargetPlan,
+        host_environment_overrides: Mapping[str, str] | None = None,
+        effect_probe: EffectProbePlan | None = None,
     ) -> ManagedSessionStart:
         if plan.app_target is None:
             raise RuntimeSessionError(RuntimeCapabilityReasonCode.APP_TARGET_UNRESOLVED)
@@ -224,6 +252,11 @@ class ManagedRuntimeSession:
             status_path=str(status_path),
             stop_path=str(stop_path),
             observation_path=str(observation_path),
+            release_path=str(temp / "release"),
+            probe_request_path=str(temp / "probe-request.json"),
+            probe_result_path=str(temp / "probe-result.json"),
+            hold_deadline_seconds=config.request_timeout_seconds * _HOLD_DEADLINE_SHARE,
+            effect_probe=effect_probe,
             source_index=source_index,
             structural_graph=structural_graph,
             graph=graph,
@@ -231,7 +264,7 @@ class ManagedRuntimeSession:
         )
         plan_path.write_text(worker_plan.model_dump_json(), encoding="utf-8")
         os.chmod(plan_path, 0o600)
-        environment = _sanitized_environment(config.env_from_host)
+        environment = _sanitized_environment(config.env_from_host, host_environment_overrides)
         package_source = Path(__file__).resolve().parents[2]
         environment["PYTHONPATH"] = str(package_source)
         working_directory = (repository_root / config.working_directory).resolve(strict=True)
@@ -315,7 +348,128 @@ class ManagedRuntimeSession:
         params: dict[str, str] | None = None,
         acknowledgement_failure: ManagedAcknowledgementFailureMode | None = None,
         acknowledgement_node_id: GraphNodeId | None = None,
+        value_fault: ManagedValueFault | None = None,
     ) -> RuntimeRequestResult:
+        result = self._send(
+            binding,
+            headers=headers,
+            content=content,
+            params=params,
+            acknowledgement_failure=acknowledgement_failure,
+            acknowledgement_node_id=acknowledgement_node_id,
+            value_fault=value_fault,
+        )
+        assert isinstance(result, RuntimeRequestResult)
+        return result
+
+    def request_with_termination(
+        self,
+        binding: IngressRuntimeBinding,
+        *,
+        headers: dict[str, str] | None = None,
+        content: bytes | None = None,
+        params: dict[str, str] | None = None,
+    ) -> TerminatedRequestResult:
+        """Send one request whose process must die at the value target.
+
+        A response means the target was never reached, so nothing was terminated.
+        """
+
+        result = self._send(
+            binding,
+            headers=headers,
+            content=content,
+            params=params,
+            value_fault=ManagedValueFault.TERMINATE_PROCESS_AT_ENTRY,
+            allow_termination=True,
+        )
+        if isinstance(result, TerminatedRequestResult):
+            return result
+        return TerminatedRequestResult(
+            request_id=result.request_id,
+            binding=binding,
+            terminated=False,
+            status_code=result.response.status_code,
+        )
+
+    def _terminated_by_fault(self) -> bool:
+        try:
+            exit_code = self.process.wait(timeout=self.shutdown_timeout)
+            status = json.loads(self.status_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return False
+        return exit_code == FAULT_EXIT_CODE and status.get("state") == FAULT_TERMINATED_STATE
+
+    def wait_until_held(self, request_failed: threading.Event, timeout: float) -> bool:
+        """Wait for a held request to reach the value target."""
+
+        return self._wait_for_observation(
+            RuntimeObservationKind.CUSTOMER_VALUE_HOLD_STARTED, timeout, request_failed
+        )
+
+    def wait_until_received(self, timeout: float) -> bool:
+        return self._wait_for_observation(RuntimeObservationKind.REQUEST_RECEIVED, timeout)
+
+    def _wait_for_observation(
+        self,
+        kind: RuntimeObservationKind,
+        timeout: float,
+        stop: threading.Event | None = None,
+    ) -> bool:
+        marker = f'"kind":"{kind.value}"'
+        deadline = time.monotonic() + timeout
+        while True:
+            stopped = stop is not None and stop.is_set()
+            try:
+                if marker in self.observation_path.read_text(encoding="utf-8"):
+                    return True
+            except OSError:
+                pass
+            if stopped or time.monotonic() >= deadline:
+                return False
+            time.sleep(0.005)
+
+    def release_hold(self) -> None:
+        release_path = self.temporary_directory / "release"
+        release_path.write_text("release\n", encoding="utf-8")
+        os.chmod(release_path, 0o600)
+
+    def measure_effect(self, payment_id: str) -> int | None:
+        """Ask the confirmed merchant probe how much value this payment produced."""
+
+        if self._closed or self.process.poll() is not None:
+            return None
+        request_path = self.temporary_directory / "probe-request.json"
+        result_path = self.temporary_directory / "probe-result.json"
+        staged = request_path.with_suffix(".staged")
+        staged.write_text(json.dumps({"payment_id": payment_id}), encoding="utf-8")
+        os.chmod(staged, 0o600)
+        os.replace(staged, request_path)
+        deadline = time.monotonic() + self.request_timeout
+        while time.monotonic() < deadline:
+            if result_path.exists():
+                try:
+                    count = json.loads(result_path.read_text(encoding="utf-8")).get("count")
+                except (OSError, ValueError):
+                    return None
+                return count if isinstance(count, int) else None
+            if self.process.poll() is not None:
+                return None
+            time.sleep(0.01)
+        return None
+
+    def _send(
+        self,
+        binding: IngressRuntimeBinding,
+        *,
+        headers: dict[str, str] | None = None,
+        content: bytes | None = None,
+        params: dict[str, str] | None = None,
+        acknowledgement_failure: ManagedAcknowledgementFailureMode | None = None,
+        acknowledgement_node_id: GraphNodeId | None = None,
+        value_fault: ManagedValueFault | None = None,
+        allow_termination: bool = False,
+    ) -> RuntimeRequestResult | TerminatedRequestResult:
         if self._closed or self.process.poll() is not None:
             self._complete = False
             self._diagnostics.add(RuntimeCapabilityReasonCode.PROCESS_CRASHED)
@@ -330,6 +484,7 @@ class ManagedRuntimeSession:
             not in {
                 "x-stateguard-request-id",
                 "x-stateguard-acknowledgement-failure",
+                "x-stateguard-value-fault",
             }
         }
         safe_headers["x-stateguard-request-id"] = request_id
@@ -339,6 +494,8 @@ class ManagedRuntimeSession:
             safe_headers["x-stateguard-acknowledgement-failure"] = (
                 f"{acknowledgement_failure.value}:{acknowledgement_node_id}"
             )
+        if value_fault is not None:
+            safe_headers["x-stateguard-value-fault"] = value_fault.value
         try:
             response = httpx.request(
                 binding.method,
@@ -355,6 +512,14 @@ class ManagedRuntimeSession:
                 response=response,
             )
         except httpx.HTTPError as exc:
+            if allow_termination and self._terminated_by_fault():
+                self._fault_terminated = True
+                return TerminatedRequestResult(
+                    request_id=request_id,
+                    binding=binding,
+                    terminated=True,
+                    status_code=None,
+                )
             self._complete = False
             raise RuntimeSessionError(
                 RuntimeCapabilityReasonCode.EXTERNAL_RUNTIME_UNAVAILABLE,
@@ -386,7 +551,8 @@ class ManagedRuntimeSession:
             status = json.loads(self.status_path.read_text(encoding="utf-8"))
             for value in status.get("diagnostics", []):
                 self._diagnostics.add(RuntimeCapabilityReasonCode(value))
-            if status.get("state") != "CLOSED" or not bool(status.get("complete")):
+            expected_state = FAULT_TERMINATED_STATE if self._fault_terminated else "CLOSED"
+            if status.get("state") != expected_state or not bool(status.get("complete")):
                 self._complete = False
                 reason = status.get("reason")
                 self._diagnostics.add(

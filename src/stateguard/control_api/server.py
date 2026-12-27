@@ -421,6 +421,8 @@ class ControlRequestHandler(BaseHTTPRequestHandler):
             return HTTPStatus.OK, control.confirm_policy(
                 fulfilment=policy_request.fulfilment,
                 late_authorisation=policy_request.late_authorisation,
+                crash_recovery=policy_request.crash_recovery,
+                worker_deployment=policy_request.worker_deployment,
             )
         if route == "/api/v1/applicability/analyze":
             return HTTPStatus.OK, control.analyze_applicability()

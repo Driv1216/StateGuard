@@ -13,11 +13,15 @@ from stateguard.application.semantics import (
     rebuild_current_semantic_snapshot,
 )
 from stateguard.contracts.config import (
+    ConfirmedCrashRecoveryPolicyConfig,
     ConfirmedFulfilmentPolicyConfig,
     ConfirmedLateAuthorisationPolicyConfig,
+    ConfirmedWorkerDeploymentPolicyConfig,
+    CrashRecoveryPolicy,
     FulfilmentPolicy,
     LateAuthorisationPolicy,
     MerchantPolicyConfig,
+    WorkerDeploymentPolicy,
 )
 from stateguard.workspace.applicability_artifacts import write_applicability_artifact
 from stateguard.workspace.config import load_config
@@ -87,14 +91,18 @@ def confirm_merchant_policy(
     *,
     fulfilment: FulfilmentPolicy | None = None,
     late_authorisation: LateAuthorisationPolicy | None = None,
+    crash_recovery: CrashRecoveryPolicy | None = None,
+    worker_deployment: WorkerDeploymentPolicy | None = None,
     generated_at: datetime | None = None,
 ) -> ApplicabilityUseCaseResult:
     """Persist only explicit policy values against current deterministic evidence."""
 
-    if fulfilment is None and late_authorisation is None:
+    if not any((fulfilment, late_authorisation, crash_recovery, worker_deployment)):
         raise ValueError("policy confirmation requires an explicit policy value")
     timestamp = generated_at or datetime.now(UTC)
     current = _analyze(repository_root, config_path, timestamp, persist=False)
+    policy = current.artifact.policy
+    assert policy.crash_recovery is not None and policy.worker_deployment is not None
     update = MerchantPolicyConfig(
         fulfilment=(
             ConfirmedFulfilmentPolicyConfig(
@@ -112,6 +120,22 @@ def confirm_merchant_policy(
                 ),
             )
             if late_authorisation is not None
+            else None
+        ),
+        crash_recovery=(
+            ConfirmedCrashRecoveryPolicyConfig(
+                value=crash_recovery,
+                evidence_fingerprint=policy.crash_recovery.evidence_fingerprint,
+            )
+            if crash_recovery is not None
+            else None
+        ),
+        worker_deployment=(
+            ConfirmedWorkerDeploymentPolicyConfig(
+                value=worker_deployment,
+                evidence_fingerprint=policy.worker_deployment.evidence_fingerprint,
+            )
+            if worker_deployment is not None
             else None
         ),
     )

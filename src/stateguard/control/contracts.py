@@ -28,10 +28,12 @@ from stateguard.contracts.common import (
     VerificationRunId,
 )
 from stateguard.contracts.config import (
+    CrashRecoveryPolicy,
     FulfilmentPolicy,
     LateAuthorisationPolicy,
     RuntimeMode,
     RuntimeTargetKind,
+    WorkerDeploymentPolicy,
 )
 from stateguard.discovery.contracts import (
     AnalysisDiagnosticCode,
@@ -131,6 +133,9 @@ class ProjectSetupV1(ControlModel):
     configured_customer_value_symbol_id: SymbolId | None = None
     configured_fulfilment_policy: FulfilmentPolicy | None = None
     configured_late_authorisation_policy: LateAuthorisationPolicy | None = None
+    configured_crash_recovery_policy: CrashRecoveryPolicy | None = None
+    configured_worker_deployment_policy: WorkerDeploymentPolicy | None = None
+    configured_effect_probe_symbol_id: SymbolId | None = None
 
 
 class DiagnosticCountV1(ControlModel):
@@ -349,9 +354,7 @@ _SAFE_ERROR_MESSAGES: dict[ControlErrorCode, str] = {
         "the configuration changed during the requested update"
     ),
     ControlErrorCode.AUTHORITY_CHANGED: "StateGuard authority changed during the operation",
-    ControlErrorCode.INVALID_SEMANTIC_SELECTION: (
-        "the selected customer-value symbol is not eligible"
-    ),
+    ControlErrorCode.INVALID_SEMANTIC_SELECTION: ("the selected symbol is not eligible"),
     ControlErrorCode.INVALID_POLICY_CONFIRMATION: (
         "policy confirmation requires at least one explicit value"
     ),

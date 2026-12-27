@@ -24,6 +24,7 @@ from stateguard.ci import evaluate_ci_gate
 from stateguard.contracts.config import (
     AIConfig,
     BringYourOwnRuntimeConfig,
+    CrashRecoveryPolicy,
     DeclaredTestRuntimeTargetConfig,
     FulfilmentPolicy,
     LateAuthorisationPolicy,
@@ -34,6 +35,7 @@ from stateguard.contracts.config import (
     RuntimeTargetConfig,
     RuntimeTargetKind,
     StaticRuntimeConfig,
+    WorkerDeploymentPolicy,
 )
 from stateguard.control.contracts import (
     ControlErrorCode,
@@ -205,6 +207,12 @@ def build_parser() -> argparse.ArgumentParser:
     _add_project_arguments(confirm)
     confirm.add_argument("--symbol", required=True)
 
+    semantic_probe = semantic_commands.add_parser(
+        "probe", help="confirm a function that counts delivered value for one payment ID"
+    )
+    _add_project_arguments(semantic_probe)
+    semantic_probe.add_argument("--symbol", required=True)
+
     policy = commands.add_parser("policy", help="confirm explicit merchant policy")
     policy_commands = policy.add_subparsers(
         dest="policy_command", required=True, parser_class=StateGuardArgumentParser
@@ -222,6 +230,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--late-authorisation",
         type=LateAuthorisationPolicy,
         choices=tuple(LateAuthorisationPolicy),
+    )
+    policy_confirm.add_argument(
+        "--crash-recovery",
+        type=CrashRecoveryPolicy,
+        choices=tuple(CrashRecoveryPolicy),
+        help="how a paid order is recovered when the process dies mid-fulfilment (SG-10)",
+    )
+    policy_confirm.add_argument(
+        "--worker-deployment",
+        type=WorkerDeploymentPolicy,
+        choices=tuple(WorkerDeploymentPolicy),
+        help="whether several worker processes serve webhooks (SG-11)",
     )
 
     applicability = commands.add_parser(
@@ -461,6 +481,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 _write_human(render_analysis(analysis))
             return 0
 
+        if args.command == "semantics" and args.semantics_command == "probe":
+            probed = control.confirm_effect_probe(args.symbol)
+            if args.json_output:
+                _write_json(probed)
+            else:
+                _write_human(render_project_setup(probed))
+            return 0
+
         if args.command == "semantics":
             semantic = (
                 asyncio.run(control.resolve_semantics())
@@ -477,6 +505,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             applicability = control.confirm_policy(
                 fulfilment=args.fulfilment,
                 late_authorisation=args.late_authorisation,
+                crash_recovery=args.crash_recovery,
+                worker_deployment=args.worker_deployment,
             )
             if args.json_output:
                 _write_json(applicability)

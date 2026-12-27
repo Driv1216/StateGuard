@@ -7,7 +7,12 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from stateguard.contracts.common import SymbolId
-from stateguard.contracts.config import FulfilmentPolicy, LateAuthorisationPolicy
+from stateguard.contracts.config import (
+    CrashRecoveryPolicy,
+    FulfilmentPolicy,
+    LateAuthorisationPolicy,
+    WorkerDeploymentPolicy,
+)
 
 
 class HTTPContract(BaseModel):
@@ -32,9 +37,11 @@ class SemanticConfirmRequest(HTTPContract):
 class PolicyConfirmRequest(HTTPContract):
     fulfilment: FulfilmentPolicy | None = None
     late_authorisation: LateAuthorisationPolicy | None = None
+    crash_recovery: CrashRecoveryPolicy | None = None
+    worker_deployment: WorkerDeploymentPolicy | None = None
 
     @model_validator(mode="after")
     def require_one_value(self) -> PolicyConfirmRequest:
-        if self.fulfilment is None and self.late_authorisation is None:
+        if not self.model_fields_set or not any(self.model_dump().values()):
             raise ValueError("at least one policy value is required")
         return self

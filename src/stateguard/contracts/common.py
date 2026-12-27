@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from enum import StrEnum
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Annotated
+from typing import Annotated, Any, ClassVar
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     StringConstraints,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -69,6 +72,24 @@ class PersistedArtifactModel(BaseModel):
     """Base only for immutable persisted domain artifacts and their records."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+def omit_absent_fields(data: Mapping[str, Any], names: frozenset[str]) -> dict[str, Any]:
+    return {key: value for key, value in data.items() if value is not None or key not in names}
+
+
+class ExtendedArtifactModel(PersistedArtifactModel):
+    """A record that gained optional fields after artifacts were already published.
+
+    Listed fields are left out of serialized output while they are absent, so the
+    fingerprints of older immutable artifacts still match their exact contents.
+    """
+
+    omitted_when_absent: ClassVar[frozenset[str]] = frozenset()
+
+    @model_serializer(mode="wrap")
+    def serialize_present_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        return omit_absent_fields(handler(self), self.omitted_when_absent)
 
 
 class SourceLocation(PersistedArtifactModel):

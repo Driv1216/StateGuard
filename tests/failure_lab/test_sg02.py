@@ -259,7 +259,7 @@ def test_managed_sg02_truth_mapping_and_exact_event_reuse(
     assert result.result == expected_result
     assert result.reason == expected_reason
     assert result.scenario_id == ScenarioId.SG_02
-    assert result.schema_version == 3
+    assert result.schema_version == 4
     assert len(result.request_observations) == 2
     assert tuple(item.observations.entered_count for item in result.request_observations) == entries
     assert result.request_observations[1].observations.http_status_code == second_status

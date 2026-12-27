@@ -52,7 +52,7 @@ packages = ["src/stateguard"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "tests/support"]
 norecursedirs = ["spike-test", ".venv", "dist", "build"]
 addopts = "-ra"
 

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from enum import StrEnum
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field, model_validator
 
 from stateguard.contracts.common import (
     ArtifactFields,
     AssertionId,
+    ExtendedArtifactModel,
     GraphEdgeId,
     GraphNodeId,
     NormalControlId,
@@ -21,7 +22,12 @@ from stateguard.contracts.common import (
     Sha256Digest,
     SymbolId,
 )
-from stateguard.contracts.config import FulfilmentPolicy, LateAuthorisationPolicy
+from stateguard.contracts.config import (
+    CrashRecoveryPolicy,
+    FulfilmentPolicy,
+    LateAuthorisationPolicy,
+    WorkerDeploymentPolicy,
+)
 from stateguard.contracts.identity import canonical_json, fingerprint_json
 from stateguard.graph.contracts import PaymentIngressKind
 
@@ -55,6 +61,23 @@ class ScenarioId(StrEnum):
     SG_06 = "SG-06"
     SG_07 = "SG-07"
     SG_08 = "SG-08"
+    SG_09 = "SG-09"
+    SG_10 = "SG-10"
+    SG_11 = "SG-11"
+
+
+FIRST_GENERATION_SCENARIOS = frozenset(
+    {
+        ScenarioId.SG_01,
+        ScenarioId.SG_02,
+        ScenarioId.SG_03,
+        ScenarioId.SG_04,
+        ScenarioId.SG_05,
+        ScenarioId.SG_06,
+        ScenarioId.SG_07,
+        ScenarioId.SG_08,
+    }
+)
 
 
 SG01_ASSERTION_KEY = "VALUE_EXACTLY_ONCE_AT_POLICY_THRESHOLD"
@@ -70,6 +93,10 @@ SG07_CUSTOMER_VALUE_ASSERTION_KEY = "WEBHOOK_OUTCOME_WITHOUT_CALLBACK"
 SG08_PRECAPTURE_ASSERTION_KEY = "LATE_AUTHORIZATION_PROVIDES_NO_VALUE"
 SG08_CAPTURE_ASSERTION_KEY = "LATE_PAYMENT_VALUE_ONCE_AFTER_CAPTURE"
 SG08_LATE_POLICY_ASSERTION_KEY = "LATE_PAYMENT_POLICY_OUTCOME"
+SG09_CALLBACK_FIRST_ASSERTION_KEY = "CALLBACK_THEN_WEBHOOK_VALUE_ONCE"
+SG09_WEBHOOK_FIRST_ASSERTION_KEY = "WEBHOOK_THEN_CALLBACK_VALUE_ONCE"
+SG10_ASSERTION_KEY = "REDELIVERY_AFTER_CRASH_DELIVERS_VALUE_ONCE"
+SG11_ASSERTION_KEY = "INFLIGHT_DUPLICATE_ADDS_NO_VALUE"
 
 
 class EvidenceReferenceKind(StrEnum):
@@ -113,6 +140,13 @@ class ApplicabilityReasonCode(StrEnum):
     POLICY_MATRIX_SELECTED = "POLICY_MATRIX_SELECTED"
     LATE_SEQUENCE_NOT_SUPPORTED = "LATE_SEQUENCE_NOT_SUPPORTED"
     LATE_SEQUENCE_UNRESOLVED = "LATE_SEQUENCE_UNRESOLVED"
+    CHECKOUT_VALUE_PATH_ABSENT = "CHECKOUT_VALUE_PATH_ABSENT"
+    CRASH_RECOVERY_POLICY_REQUIRED = "CRASH_RECOVERY_POLICY_REQUIRED"
+    CRASH_RECOVERY_POLICY_STALE = "CRASH_RECOVERY_POLICY_STALE"
+    CRASH_RECOVERY_IS_SEPARATE = "CRASH_RECOVERY_IS_SEPARATE"
+    WORKER_DEPLOYMENT_POLICY_REQUIRED = "WORKER_DEPLOYMENT_POLICY_REQUIRED"
+    WORKER_DEPLOYMENT_POLICY_STALE = "WORKER_DEPLOYMENT_POLICY_STALE"
+    SINGLE_WORKER_DEPLOYMENT = "SINGLE_WORKER_DEPLOYMENT"
 
 
 class EvidenceReference(PersistedArtifactModel):
@@ -179,9 +213,39 @@ class LateAuthorisationPolicyAssessment(PersistedArtifactModel):
         return self
 
 
-class MerchantPolicyAssessment(PersistedArtifactModel):
+class CrashRecoveryPolicyAssessment(PersistedArtifactModel):
+    evidence_fingerprint: Sha256Digest
+    confirmed_policy: CrashRecoveryPolicy | None = None
+    evidence_current: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_confirmation(self) -> CrashRecoveryPolicyAssessment:
+        if (self.confirmed_policy is None) != (self.evidence_current is None):
+            raise ValueError("crash-recovery confirmation status must accompany policy")
+        return self
+
+
+class WorkerDeploymentPolicyAssessment(PersistedArtifactModel):
+    evidence_fingerprint: Sha256Digest
+    confirmed_policy: WorkerDeploymentPolicy | None = None
+    evidence_current: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_confirmation(self) -> WorkerDeploymentPolicyAssessment:
+        if (self.confirmed_policy is None) != (self.evidence_current is None):
+            raise ValueError("worker-deployment confirmation status must accompany policy")
+        return self
+
+
+class MerchantPolicyAssessment(ExtendedArtifactModel):
+    omitted_when_absent: ClassVar[frozenset[str]] = frozenset(
+        {"crash_recovery", "worker_deployment"}
+    )
+
     fulfilment: FulfilmentPolicyAssessment
     late_authorisation: LateAuthorisationPolicyAssessment
+    crash_recovery: CrashRecoveryPolicyAssessment | None = None
+    worker_deployment: WorkerDeploymentPolicyAssessment | None = None
 
 
 class AssertionApplicability(PersistedArtifactModel):
@@ -196,10 +260,12 @@ class AssertionApplicability(PersistedArtifactModel):
 def roll_up_assertions(
     assertions: Iterable[AssertionApplicability],
 ) -> ApplicabilityState:
-    core = tuple(item for item in assertions if item.role == AssertionRole.CORE)
-    if not core:
-        raise ValueError("scenario applicability requires at least one core assertion")
-    states = {item.state for item in core}
+    values = tuple(assertions)
+    if not values:
+        raise ValueError("scenario applicability requires at least one assertion")
+    # A scenario made only of optional assertions still has a state of its own.
+    core = tuple(item for item in values if item.role == AssertionRole.CORE)
+    states = {item.state for item in core or values}
     for candidate in (
         ApplicabilityState.APPLICABLE,
         ApplicabilityState.NEEDS_INPUT,
@@ -211,11 +277,15 @@ def roll_up_assertions(
     raise AssertionError("unreachable applicability state")
 
 
-class ScenarioInstance(PersistedArtifactModel):
+class ScenarioInstance(ExtendedArtifactModel):
+    omitted_when_absent: ClassVar[frozenset[str]] = frozenset({"companion_control_id"})
+
     instance_id: ScenarioInstanceId
     state: ApplicabilityState
     ingress_node_id: GraphNodeId | None = None
     normal_control_id: NormalControlId | None = None
+    # A second path to the same value, for scenarios that exercise two paths together.
+    companion_control_id: NormalControlId | None = None
     route_registration_id: RouteRegistrationId | None = None
     customer_value_node_id: GraphNodeId | None = None
     customer_value_symbol_id: SymbolId | None = None
@@ -225,6 +295,10 @@ class ScenarioInstance(PersistedArtifactModel):
     def validate_rollup(self) -> ScenarioInstance:
         if self.state != roll_up_assertions(self.assertions):
             raise ValueError("scenario-instance state must roll up from core assertions")
+        if self.companion_control_id is not None and (
+            self.normal_control_id is None or self.companion_control_id == self.normal_control_id
+        ):
+            raise ValueError("a companion control requires a different primary control")
         return self
 
 
@@ -256,10 +330,11 @@ def applicability_fingerprint(
     policy: MerchantPolicyAssessment,
     normal_controls: Iterable[NormalControlInstance],
     scenarios: Iterable[ScenarioApplicability],
+    schema_version: Literal[2, 3] = 3,
 ) -> Sha256Digest:
     return fingerprint_json(
         {
-            "schema_version": 2,
+            "schema_version": schema_version,
             "project_id": project_id,
             "project_source_fingerprint": project_source_fingerprint,
             "source_index_fingerprint": source_index_fingerprint,
@@ -275,7 +350,7 @@ def applicability_fingerprint(
 
 class ScenarioApplicabilityArtifact(ArtifactFields):
     artifact_type: Literal["SCENARIO_APPLICABILITY"] = "SCENARIO_APPLICABILITY"
-    schema_version: Literal[2] = 2
+    schema_version: Literal[2, 3] = 3
     project_id: ProjectId
     project_source_fingerprint: Sha256Digest
     source_index_fingerprint: Sha256Digest
@@ -284,7 +359,9 @@ class ScenarioApplicabilityArtifact(ArtifactFields):
     semantic_resolution_fingerprint: Sha256Digest | None = None
     policy: MerchantPolicyAssessment
     normal_controls: tuple[NormalControlInstance, ...] = ()
-    scenarios: tuple[ScenarioApplicability, ...] = Field(min_length=8, max_length=8)
+    scenarios: tuple[ScenarioApplicability, ...] = Field(
+        min_length=len(FIRST_GENERATION_SCENARIOS), max_length=len(ScenarioId)
+    )
     applicability_fingerprint: Sha256Digest
 
     @model_validator(mode="after")
@@ -292,7 +369,9 @@ class ScenarioApplicabilityArtifact(ArtifactFields):
         controls = {item.control_id: item for item in self.normal_controls}
         if len(controls) != len(self.normal_controls):
             raise ValueError("normal-control IDs must be unique")
-        if {item.scenario_id for item in self.scenarios} != set(ScenarioId):
+        catalog = FIRST_GENERATION_SCENARIOS if self.schema_version == 2 else set(ScenarioId)
+        scenario_ids = tuple(item.scenario_id for item in self.scenarios)
+        if len(scenario_ids) != len(set(scenario_ids)) or set(scenario_ids) != catalog:
             raise ValueError("applicability artifact must contain the fixed scenario catalog")
         for scenario in self.scenarios:
             for instance in scenario.instances:
@@ -327,6 +406,14 @@ class ScenarioApplicabilityArtifact(ArtifactFields):
                     )
                 ):
                     raise ValueError("control identity fields require a normal control")
+                if instance.companion_control_id is not None:
+                    companion = controls.get(instance.companion_control_id)
+                    if (
+                        companion is None
+                        or companion.customer_value_node_id != instance.customer_value_node_id
+                        or companion.customer_value_symbol_id != instance.customer_value_symbol_id
+                    ):
+                        raise ValueError("companion control must reach the same customer value")
                 for assertion in instance.assertions:
                     if (
                         assertion.normal_control_id is not None
@@ -349,6 +436,7 @@ class ScenarioApplicabilityArtifact(ArtifactFields):
             policy=self.policy,
             normal_controls=self.normal_controls,
             scenarios=self.scenarios,
+            schema_version=self.schema_version,
         )
         if self.applicability_fingerprint != expected:
             raise ValueError("applicability fingerprint must match artifact contents")

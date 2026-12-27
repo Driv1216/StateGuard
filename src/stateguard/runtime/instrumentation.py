@@ -7,13 +7,14 @@ import dis
 import inspect
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from types import CodeType, FrameType, TracebackType
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from pydantic import Field
 
@@ -34,6 +35,7 @@ from stateguard.graph.contracts import GraphNode, MerchantMutationKind
 
 from .contracts import (
     IngressRuntimeBinding,
+    ManagedValueFault,
     RuntimeCapabilityReasonCode,
     RuntimeObservationEvent,
     RuntimeObservationKind,
@@ -85,6 +87,17 @@ class RuntimeRequestContext:
     request_id: RuntimeRequestId
     ingress: IngressRuntimeBinding
     normal_control_id: NormalControlId | None = None
+    value_fault: ManagedValueFault | None = None
+
+
+class ValueFaultController(Protocol):
+    """Process-level effects behind a value fault, supplied by the managed worker."""
+
+    def terminate(self) -> None:
+        """Seal observations and end this process without returning."""
+
+    def hold(self) -> bool:
+        """Block until the driver releases the hold; False when the deadline passed."""
 
 
 _REQUEST_CONTEXT: ContextVar[RuntimeRequestContext | None] = ContextVar(
@@ -380,6 +393,7 @@ class ObservationCollector:
                 acknowledgement_node_id=acknowledgement_node_id,
                 status_code=status_code,
                 original_status_code=original_status_code,
+                observed_at_ns=time.monotonic_ns(),
             )
             self._events.append(observation)
             if self._event_sink is not None:
@@ -429,12 +443,15 @@ class ExactTraceEngine:
         customers: tuple[CustomerTraceTarget, ...] = (),
         mutations: tuple[MutationTraceTarget, ...] = (),
         failure_probe: Callable[[], None] | None = None,
+        fault_controller: ValueFaultController | None = None,
     ) -> None:
         self.collector = collector
         self.repository_root = repository_root.resolve(strict=True)
         self.customers = customers
         self.mutations = mutations
         self.failure_probe = failure_probe
+        self.fault_controller = fault_controller
+        self._faulted_requests: set[RuntimeRequestId] = set()
         self._states: dict[int, _FrameState] = {}
         self._disabled = False
         self._previous_sys: Callable[..., object] | None = None
@@ -517,6 +534,36 @@ class ExactTraceEngine:
         self._target_code_matches[code] = matches
         return matches
 
+    def _apply_value_fault(
+        self,
+        context: RuntimeRequestContext,
+        customer: CustomerTraceTarget,
+    ) -> None:
+        """Apply one requested fault. Never call this while holding the engine lock."""
+
+        def emit(kind: RuntimeObservationKind) -> None:
+            self.collector.emit(
+                kind,
+                context,
+                normal_control_id=customer.normal_control_id,
+                customer_value_node_id=customer.customer_value_node_id,
+                customer_value_symbol_id=customer.customer_value_symbol_id,
+            )
+
+        if self.fault_controller is None:
+            self.collector.fail(RuntimeCapabilityReasonCode.VALUE_FAULT_UNAVAILABLE)
+            return
+        if context.value_fault == ManagedValueFault.TERMINATE_PROCESS_AT_ENTRY:
+            emit(RuntimeObservationKind.CUSTOMER_VALUE_PROCESS_TERMINATED)
+            self.fault_controller.terminate()
+            self.collector.fail(RuntimeCapabilityReasonCode.VALUE_FAULT_UNAVAILABLE)
+            return
+        emit(RuntimeObservationKind.CUSTOMER_VALUE_HOLD_STARTED)
+        if self.fault_controller.hold():
+            emit(RuntimeObservationKind.CUSTOMER_VALUE_HOLD_RELEASED)
+        else:
+            self.collector.fail(RuntimeCapabilityReasonCode.VALUE_HOLD_DEADLINE_EXCEEDED)
+
     def _global_trace(
         self,
         frame: FrameType,
@@ -546,6 +593,7 @@ class ExactTraceEngine:
                 else next(iter(mutations.values())).descriptor.initial_resume_offset
             )
             frame_id = id(frame)
+            faulted_customer: CustomerTraceTarget | None = None
             with self._lock:
                 state = self._states.get(frame_id)
                 if state is None and frame.f_lasti == initial_resume:
@@ -559,8 +607,16 @@ class ExactTraceEngine:
                             customer_value_node_id=customer.customer_value_node_id,
                             customer_value_symbol_id=customer.customer_value_symbol_id,
                         )
+                        if (
+                            context.value_fault is not None
+                            and context.request_id not in self._faulted_requests
+                        ):
+                            self._faulted_requests.add(context.request_id)
+                            faulted_customer = customer
                 if state is None:
                     return None
+            if faulted_customer is not None:
+                self._apply_value_fault(context, faulted_customer)
             if mutations:
                 frame.f_trace_opcodes = True
             return self._local_trace

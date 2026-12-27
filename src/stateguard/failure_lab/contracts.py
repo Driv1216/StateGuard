@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field, model_validator
 
-from stateguard.applicability.contracts import ScenarioId
+from stateguard.applicability.contracts import FIRST_GENERATION_SCENARIOS, ScenarioId
 from stateguard.contracts.common import (
     ArtifactFields,
     AssertionId,
+    ExtendedArtifactModel,
     GraphNodeId,
     NormalControlId,
     PersistedArtifactModel,
@@ -105,9 +106,28 @@ class ScenarioResultReasonCode(StrEnum):
     AUTHORIZED_ADDED_NO_TARGET_ENTRY = "AUTHORIZED_ADDED_NO_TARGET_ENTRY"
     CAPTURED_THRESHOLD_TARGET_ENTERED_ONCE = "CAPTURED_THRESHOLD_TARGET_ENTERED_ONCE"
     CAPTURED_THRESHOLD_MULTIPLE_TARGET_ENTRIES = "CAPTURED_THRESHOLD_MULTIPLE_TARGET_ENTRIES"
+    SEQUENCE_DELIVERED_VALUE_ONCE = "SEQUENCE_DELIVERED_VALUE_ONCE"
+    SEQUENCE_DELIVERED_VALUE_MULTIPLE_TIMES = "SEQUENCE_DELIVERED_VALUE_MULTIPLE_TIMES"
+    SEQUENCE_NEVER_DELIVERED_VALUE = "SEQUENCE_NEVER_DELIVERED_VALUE"
+    SEQUENCE_REQUEST_NOT_ACCEPTED = "SEQUENCE_REQUEST_NOT_ACCEPTED"
+    VALUE_FAULT_NOT_REACHED = "VALUE_FAULT_NOT_REACHED"
+    INFLIGHT_OVERLAP_UNPROVEN = "INFLIGHT_OVERLAP_UNPROVEN"
+    EFFECT_PROBE_UNAVAILABLE = "EFFECT_PROBE_UNAVAILABLE"
+    EFFECT_PROBE_STALE = "EFFECT_PROBE_STALE"
 
 
-class ScenarioAuthorityReference(PersistedArtifactModel):
+class CompanionSessionReference(PersistedArtifactModel):
+    """The second worker process used by a crash or in-flight sequence."""
+
+    runtime_capability_fingerprint: Sha256Digest
+    runtime_session_id: RuntimeSessionId
+    runtime_request_ids: tuple[RuntimeRequestId, ...] = ()
+    transcript_fingerprint: Sha256Digest
+
+
+class ScenarioAuthorityReference(ExtendedArtifactModel):
+    omitted_when_absent: ClassVar[frozenset[str]] = frozenset({"companion_session"})
+
     applicability_fingerprint: Sha256Digest
     scenario_instance_id: ScenarioInstanceId
     normal_control_id: NormalControlId | None = None
@@ -115,6 +135,12 @@ class ScenarioAuthorityReference(PersistedArtifactModel):
     runtime_session_id: RuntimeSessionId | None = None
     runtime_request_ids: tuple[RuntimeRequestId, ...] = ()
     transcript_fingerprint: Sha256Digest | None = None
+    companion_session: CompanionSessionReference | None = None
+
+    @property
+    def all_request_ids(self) -> tuple[RuntimeRequestId, ...]:
+        companion = self.companion_session
+        return self.runtime_request_ids + (companion.runtime_request_ids if companion else ())
 
     @model_validator(mode="after")
     def validate_runtime_authority(self) -> ScenarioAuthorityReference:
@@ -126,6 +152,12 @@ class ScenarioAuthorityReference(PersistedArtifactModel):
             self.runtime_capability_fingerprint is None or self.runtime_session_id is None
         ):
             raise ValueError("transcript authority requires capability and session authority")
+        if self.companion_session is not None and (
+            self.transcript_fingerprint is None
+            or self.companion_session.runtime_session_id == self.runtime_session_id
+            or len(set(self.all_request_ids)) != len(self.all_request_ids)
+        ):
+            raise ValueError("companion session requires a distinct sealed primary session")
         return self
 
 
@@ -285,12 +317,99 @@ class LateAuthorisationInputReference(PersistedArtifactModel):
         return self
 
 
+class SequenceStep(StrEnum):
+    """One thing that can happen to a payment. Declaration order fixes exploration order."""
+
+    CAPTURED = "CAPTURED"
+    DUPLICATE = "DUPLICATE"
+    AUTHORIZED = "AUTHORIZED"
+    CALLBACK = "CALLBACK"
+    CRASH_AT_VALUE = "CRASH_AT_VALUE"
+    REDELIVER = "REDELIVER"
+    INFLIGHT_DUPLICATE = "INFLIGHT_DUPLICATE"
+
+
+class SequenceRequestRole(StrEnum):
+    CAPTURED_DELIVERY = "CAPTURED_DELIVERY"
+    DUPLICATE_DELIVERY = "DUPLICATE_DELIVERY"
+    AUTHORIZED_DELIVERY = "AUTHORIZED_DELIVERY"
+    BROWSER_CALLBACK = "BROWSER_CALLBACK"
+    CRASHED_DELIVERY = "CRASHED_DELIVERY"
+    REDELIVERY = "REDELIVERY"
+    HELD_DELIVERY = "HELD_DELIVERY"
+    INFLIGHT_DELIVERY = "INFLIGHT_DELIVERY"
+
+
+class PaymentSequenceRequestReference(PersistedArtifactModel):
+    role: SequenceRequestRole
+    request_material_fingerprint: Sha256Digest
+
+
+class PaymentSequenceInputReference(PersistedArtifactModel):
+    input_kind: Literal["PAYMENT_EVENT_SEQUENCE"] = "PAYMENT_EVENT_SEQUENCE"
+    payment_context_fingerprint: Sha256Digest
+    steps: tuple[SequenceStep, ...] = Field(min_length=1, max_length=16)
+    webhook_path: str = Field(min_length=1, max_length=4096)
+    callback_path: str | None = Field(default=None, min_length=1, max_length=4096)
+    requests: tuple[PaymentSequenceRequestReference, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_sequence(self) -> PaymentSequenceInputReference:
+        callback = SequenceStep.CALLBACK in self.steps
+        if callback != (self.callback_path is not None):
+            raise ValueError("a callback path must accompany exactly a callback step")
+        if len(self.requests) < len(self.steps):
+            raise ValueError("every sequence step sends at least one request")
+        return self
+
+
+class ValueMeasure(StrEnum):
+    """What counted as delivered value for one sequence."""
+
+    TARGET_RETURNS = "TARGET_RETURNS"
+    EFFECT_PROBE = "EFFECT_PROBE"
+
+
+class InflightOverlap(StrEnum):
+    COMPLETED_DURING_HOLD = "COMPLETED_DURING_HOLD"
+    WAITED_DURING_HOLD = "WAITED_DURING_HOLD"
+
+
+class SequenceOutcomeEvidence(PersistedArtifactModel):
+    measure: ValueMeasure
+    delivered_count: int | None = Field(default=None, ge=0)
+    target_returned_count: int = Field(ge=0)
+    overlap: InflightOverlap | None = None
+
+
+class ValueFaultObservation(PersistedArtifactModel):
+    """Where a deliberate crash or hold took effect inside one request."""
+
+    terminated_sequence: int | None = Field(default=None, ge=1)
+    hold_started_sequence: int | None = Field(default=None, ge=1)
+    hold_released_sequence: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def validate_fault(self) -> ValueFaultObservation:
+        crash = self.terminated_sequence is not None
+        hold = self.hold_started_sequence is not None
+        if crash == hold:
+            raise ValueError("a value fault is exactly one crash or one hold")
+        if self.hold_released_sequence is not None and (
+            self.hold_started_sequence is None
+            or self.hold_released_sequence <= self.hold_started_sequence
+        ):
+            raise ValueError("a hold must start before it is released")
+        return self
+
+
 ScenarioSafeInputReference = (
     ScenarioInputReference
     | GroundedScenarioInputReference
     | WebhookSequenceInputReference
     | CheckoutSequenceInputReference
     | LateAuthorisationInputReference
+    | PaymentSequenceInputReference
 )
 
 
@@ -324,10 +443,13 @@ class CustomerTargetObservationSummary(PersistedArtifactModel):
         return self
 
 
-class ScenarioRequestObservation(PersistedArtifactModel):
+class ScenarioRequestObservation(ExtendedArtifactModel):
+    omitted_when_absent: ClassVar[frozenset[str]] = frozenset({"value_fault"})
+
     request_id: RuntimeRequestId
     observations: CustomerTargetObservationSummary
     acknowledgement_failure: AcknowledgementFailureObservation | None = None
+    value_fault: ValueFaultObservation | None = None
 
 
 class MutationTargetObservationSummary(PersistedArtifactModel):
@@ -382,9 +504,10 @@ def scenario_result_fingerprint_payload(
     evidence_tier: EvidenceTier | None,
     reason: ScenarioResultReasonCode,
     runtime_diagnostics: tuple[RuntimeCapabilityReasonCode, ...],
-    schema_version: Literal[2, 3] = 3,
+    schema_version: Literal[2, 3, 4] = 4,
+    sequence_outcome: SequenceOutcomeEvidence | None = None,
 ) -> dict[str, object]:
-    return {
+    payload: dict[str, object] = {
         "schema_version": schema_version,
         "execution_id": execution_id,
         "scenario_id": scenario_id,
@@ -398,6 +521,9 @@ def scenario_result_fingerprint_payload(
         "reason": reason,
         "runtime_diagnostics": runtime_diagnostics,
     }
+    if sequence_outcome is not None:
+        payload["sequence_outcome"] = sequence_outcome
+    return payload
 
 
 def _normal_first_delivery(summary: CustomerTargetObservationSummary) -> bool:
@@ -413,20 +539,25 @@ def _normal_first_delivery(summary: CustomerTargetObservationSummary) -> bool:
     )
 
 
+def _sequence_verdict(
+    reason: ScenarioResultReasonCode, delivered: int
+) -> VerificationResultState | None:
+    """The only verdict a sequence reason may carry for an exact delivered count."""
+
+    if reason == ScenarioResultReasonCode.SEQUENCE_DELIVERED_VALUE_ONCE and delivered == 1:
+        return VerificationResultState.VERIFIED_PASS
+    if (
+        reason == ScenarioResultReasonCode.SEQUENCE_DELIVERED_VALUE_MULTIPLE_TIMES and delivered > 1
+    ) or (reason == ScenarioResultReasonCode.SEQUENCE_NEVER_DELIVERED_VALUE and delivered == 0):
+        return VerificationResultState.VERIFIED_FAIL
+    return None
+
+
 class ScenarioExecutionResult(ArtifactFields):
     artifact_type: Literal["SCENARIO_EXECUTION_RESULT"] = "SCENARIO_EXECUTION_RESULT"
-    schema_version: Literal[2, 3] = 3
+    schema_version: Literal[2, 3, 4] = 4
     execution_id: ScenarioExecutionId
-    scenario_id: Literal[
-        ScenarioId.SG_01,
-        ScenarioId.SG_02,
-        ScenarioId.SG_03,
-        ScenarioId.SG_04,
-        ScenarioId.SG_05,
-        ScenarioId.SG_06,
-        ScenarioId.SG_07,
-        ScenarioId.SG_08,
-    ]
+    scenario_id: ScenarioId
     scenario_definition_fingerprint: Sha256Digest
     assertion_id: AssertionId
     authority: ScenarioAuthorityReference
@@ -436,6 +567,7 @@ class ScenarioExecutionResult(ArtifactFields):
     evidence_tier: EvidenceTier | None = None
     reason: ScenarioResultReasonCode
     runtime_diagnostics: tuple[RuntimeCapabilityReasonCode, ...] = ()
+    sequence_outcome: SequenceOutcomeEvidence | None = None
     result_fingerprint: Sha256Digest
 
     @model_validator(mode="after")
@@ -449,11 +581,24 @@ class ScenarioExecutionResult(ArtifactFields):
         if self.evidence_tier == EvidenceTier.E4_RAZORPAY_GROUNDED:
             raise ValueError("offline scenario execution cannot carry E4")
         if isinstance(self.input_reference, GroundedScenarioInputReference) and (
-            self.schema_version != 3 or self.scenario_id != ScenarioId.SG_01
+            self.schema_version == 2 or self.scenario_id != ScenarioId.SG_01
         ):
-            raise ValueError("resource-grounded synthetic input is valid only for SG-01 schema v3")
+            raise ValueError("resource-grounded synthetic input is valid only for SG-01")
+        sequence_scenario = self.scenario_id not in FIRST_GENERATION_SCENARIOS
+        if sequence_scenario and self.schema_version != 4:
+            raise ValueError("payment-sequence scenarios require result schema v4")
+        # An older scenario carries sequence evidence only when an effect probe rechecked it.
+        probe_measured = self.sequence_outcome is not None and not sequence_scenario
+        if probe_measured and (
+            self.schema_version != 4
+            or self.sequence_outcome is None
+            or self.sequence_outcome.measure != ValueMeasure.EFFECT_PROBE
+        ):
+            raise ValueError("fixed scenarios accept only effect-probe sequence evidence")
+        if not sequence_scenario and self.authority.companion_session is not None:
+            raise ValueError("only payment-sequence scenarios use a companion session")
         observation_ids = tuple(item.request_id for item in self.request_observations)
-        if observation_ids != self.authority.runtime_request_ids[: len(observation_ids)]:
+        if observation_ids != self.authority.all_request_ids[: len(observation_ids)]:
             raise ValueError("ordered request observations must match runtime request authority")
         if self.request_observations and self.input_reference is None:
             raise ValueError("request observations require one shared event input reference")
@@ -462,7 +607,7 @@ class ScenarioExecutionResult(ArtifactFields):
             or self.authority.runtime_session_id is None
             or self.authority.transcript_fingerprint is None
             or self.input_reference is None
-            or observation_ids != self.authority.runtime_request_ids
+            or observation_ids != self.authority.all_request_ids
         ):
             raise ValueError("verified results require complete dynamic authority")
         if self.scenario_id != ScenarioId.SG_03 and any(
@@ -472,7 +617,9 @@ class ScenarioExecutionResult(ArtifactFields):
         ):
             raise ValueError("acknowledgement failure evidence is valid only for SG-03")
 
-        if self.scenario_id == ScenarioId.SG_01:
+        if probe_measured or sequence_scenario:
+            self._validate_sequence(verified)
+        elif self.scenario_id == ScenarioId.SG_01:
             if (verified or self.request_observations) and self.authority.normal_control_id is None:
                 raise ValueError("SG-01 requires exact customer-control authority")
             if any(
@@ -526,10 +673,51 @@ class ScenarioExecutionResult(ArtifactFields):
             reason=self.reason,
             runtime_diagnostics=self.runtime_diagnostics,
             schema_version=self.schema_version,
+            sequence_outcome=self.sequence_outcome,
         )
         if self.result_fingerprint != fingerprint_json(payload):
             raise ValueError("scenario result fingerprint must match artifact contents")
         return self
+
+    def _validate_sequence(self, verified: bool) -> None:
+        if not verified:
+            return
+        outcome = self.sequence_outcome
+        if (
+            self.authority.normal_control_id is None
+            or not isinstance(self.input_reference, PaymentSequenceInputReference)
+            or outcome is None
+            or outcome.delivered_count is None
+            or len(self.request_observations) != len(self.input_reference.requests)
+        ):
+            raise ValueError("verified payment sequences require complete sequence evidence")
+        observations = tuple(
+            item
+            for item in self.request_observations
+            if isinstance(item, ScenarioRequestObservation)
+        )
+        if len(observations) != len(self.request_observations):
+            raise ValueError("payment sequences require customer-value observations")
+        returned = sum(item.observations.returned_normally_count for item in observations)
+        if outcome.target_returned_count != returned or (
+            outcome.measure == ValueMeasure.TARGET_RETURNS and outcome.delivered_count != returned
+        ):
+            raise ValueError("delivered value must match the observed target returns")
+        if self.result != _sequence_verdict(self.reason, outcome.delivered_count):
+            raise ValueError("payment-sequence verdict must match its delivered value")
+        roles = tuple(item.role for item in self.input_reference.requests)
+        for role, observation in zip(roles, observations, strict=True):
+            fault = observation.value_fault
+            if role == SequenceRequestRole.CRASHED_DELIVERY and (
+                fault is None or fault.terminated_sequence is None
+            ):
+                raise ValueError("a verified crash sequence requires the exact crash point")
+            if role == SequenceRequestRole.HELD_DELIVERY and (
+                fault is None or fault.hold_released_sequence is None
+            ):
+                raise ValueError("a verified in-flight sequence requires the exact hold")
+        if (SequenceRequestRole.INFLIGHT_DELIVERY in roles) != (outcome.overlap is not None):
+            raise ValueError("in-flight evidence must state how the two deliveries overlapped")
 
     def _validate_sg01(
         self,
