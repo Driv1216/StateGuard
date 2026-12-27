@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { Background, Controls, ReactFlow, type Edge, type Node } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
-import { useDashboardActions, useDashboardState, useServerActionDisabled } from "../../app/state";
+import { useDashboardActions, useDashboardState, useReadDisabled } from "../../app/state";
 import type { GraphEdgeRecord, GraphNodeRecord } from "../../api/contracts";
 import { Button, DefinitionList, Fingerprint, PageHeader, Panel, StateMessage, formatLocation } from "../../components/ui";
 import { layoutGraph, type GraphEdgeData, type GraphNodeData } from "./layout";
@@ -10,16 +11,31 @@ import { layoutGraph, type GraphEdgeData, type GraphNodeData } from "./layout";
 export function SafetyGraphPage() {
   const state = useDashboardState();
   const actions = useDashboardActions();
-  const disabled = useServerActionDisabled();
+  const disabled = useReadDisabled();
+  const requestedNodeId = useLocation().hash.slice(1);
   const [selection, setSelection] = useState<{ type: "node"; value: GraphNodeRecord } | { type: "edge"; value: GraphEdgeRecord } | null>(null);
   const layout = useMemo(() => (state.graph ? layoutGraph(state.graph) : { nodes: [], edges: [] }), [state.graph]);
+  // A replay links here with the node it was showing.
+  const { graph, loading } = state;
+  useEffect(() => {
+    if (!requestedNodeId || loading) return;
+    if (!graph) {
+      void actions.loadGraph();
+      return;
+    }
+    const node = graph.nodes.find((item) => item.node_id === requestedNodeId);
+    if (node) setSelection({ type: "node", value: node });
+  }, [requestedNodeId, graph, loading, actions]);
+  const nodes = useMemo(
+    () => layout.nodes.map((node) => ({ ...node, selected: selection?.type === "node" && node.id === selection.value.node_id })),
+    [layout.nodes, selection],
+  );
   return (
     <div className="page graph-page">
       <PageHeader eyebrow="Static + semantic provenance" title="Payment Safety Graph" actions={<Button variant="primary" disabled={disabled} onClick={() => void actions.loadGraph()}>{state.graph ? "Refresh graph" : "Load graph"}</Button>}>
         StateGuard renders the exact backend node and edge identities. Dagre positions the graph; it does not add, merge, repair, or infer relationships.
       </PageHeader>
-      {state.verificationPending && !state.graph ? <StateMessage kind="blocked" title="Graph unavailable during verification">No graph request will be sent while the synchronous server is occupied.</StateMessage> : null}
-      {!state.graph && !state.verificationPending ? <StateMessage title="Graph not loaded">Loading the dashboard does not reconstruct project authority. Choose Load graph to inspect current source and render its exact graph.</StateMessage> : null}
+      {!state.graph ? <StateMessage title="Graph not loaded">Loading the dashboard does not reconstruct project authority. Choose Load graph to inspect current source and render its exact graph.</StateMessage> : null}
       {state.graph ? <>
         <div className="graph-meta">
           <span className={`completeness completeness-${state.graph.completeness.toLowerCase()}`}>{state.graph.completeness}</span>
@@ -30,7 +46,7 @@ export function SafetyGraphPage() {
         <div className="graph-layout">
           <div className="graph-canvas" aria-label="Interactive Payment Safety Graph">
             <ReactFlow<Node<GraphNodeData>, Edge<GraphEdgeData>>
-              nodes={layout.nodes}
+              nodes={nodes}
               edges={layout.edges}
               fitView
               minZoom={0.28}

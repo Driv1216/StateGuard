@@ -1,8 +1,10 @@
 import { useState } from "react";
 
-import { useDashboardActions, useDashboardState, useServerActionDisabled } from "../../app/state";
+import { useDashboardActions, useDashboardState, useReadDisabled, useServerActionDisabled } from "../../app/state";
 import type { ApplicabilityScenario, RunCheck } from "../../api/contracts";
+import { JobPanel } from "../../components/JobPanel";
 import { Button, Dialog, EvidenceBadge, PageHeader, Panel, StateMessage, StatusBadge, formatDate } from "../../components/ui";
+import { RunComparisonPanel } from "./RunComparisonPanel";
 
 const catalog = [
   ["SG-01", "Normal capture", "Customer value occurs exactly once at the configured policy threshold."],
@@ -13,12 +15,16 @@ const catalog = [
   ["SG-06", "Tampered Checkout callback", "Invalid callback trust prevents protected mutation and customer value."],
   ["SG-07", "Webhook without callback", "The webhook outcome remains correct without browser callback completion."],
   ["SG-08", "Late authorisation", "Pre-capture and post-capture value behavior follows confirmed late-payment policy."],
+  ["SG-09", "Callback and webhook", "One payment confirmed by both the browser and the webhook delivers value once, in either order."],
+  ["SG-10", "Crash during fulfilment", "A webhook redelivered after a crash still delivers the value the customer paid for."],
+  ["SG-11", "Duplicate during fulfilment", "A duplicate reaching a second worker mid-fulfilment adds no second value action."],
 ] as const;
 
 export function FailureLabPage() {
   const state = useDashboardState();
   const actions = useDashboardActions();
   const disabled = useServerActionDisabled();
+  const readDisabled = useReadDisabled();
   const [openScenario, setOpenScenario] = useState<string | null>(null);
   const applicabilityByScenario = new Map(state.applicability?.scenarios.map((item) => [item.scenario_id, item]));
   const checksByScenario = new Map<string, RunCheck[]>();
@@ -29,13 +35,15 @@ export function FailureLabPage() {
   return (
     <div className="page">
       <PageHeader eyebrow="Deterministic scenario runner" title="Failure Lab" actions={<div className="button-row"><Button disabled={disabled} onClick={() => void actions.analyzeApplicability()}>Analyze applicability</Button><Button variant="primary" disabled={disabled} onClick={() => void actions.runVerification()}>Run verification</Button></div>}>
-        Eight fixed scenarios, exact backend applicability, and recorded run evidence. Current applicability never rewrites historical results.
+        {catalog.length} named scenarios, each run against the real merchant app. Checking what applies now never rewrites a recorded result.
       </PageHeader>
-      {state.verificationPending ? <StateMessage kind="blocked" title="Verification running">The single-threaded server is occupied. Navigation and loaded evidence remain available; no progress requests will be made.</StateMessage> : null}
+      {state.verificationPending ? <StateMessage kind="blocked" title="Re-verification running">Recorded evidence stays available while it runs.</StateMessage> : null}
+      <JobPanel kind="VERIFY" />
       <Panel className="run-toolbar">
         <div><p className="eyebrow">Recorded run</p><strong>{state.selectedReport ? formatDate(state.selectedReport.completed_at) : "No run selected"}</strong></div>
-        <label><span>History</span><select disabled={disabled || state.runs.length === 0} value={state.selectedRunId ?? ""} onChange={(event) => void actions.selectRun(event.target.value)}><option value="" disabled>Select a run</option>{state.runs.map((run) => <option key={run.run_id} value={run.run_id}>{formatDate(run.completed_at)} · {run.finding_count} findings</option>)}</select></label>
+        <label><span>History</span><select disabled={readDisabled || state.runs.length === 0} value={state.selectedRunId ?? ""} onChange={(event) => void actions.selectRun(event.target.value)}><option value="" disabled>Select a run</option>{state.runs.map((run) => <option key={run.run_id} value={run.run_id}>{formatDate(run.completed_at)} · {run.finding_count} findings</option>)}</select></label>
       </Panel>
+      <RunComparisonPanel />
       {!state.applicability ? <StateMessage title="Current applicability not analyzed">Choose Analyze applicability to establish current source, graph, semantic, and policy authority. Historical run results below, if present, remain recorded evidence.</StateMessage> : null}
       <div className="scenario-grid">
         {catalog.map(([id, title, description]) => {

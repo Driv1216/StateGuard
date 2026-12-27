@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from stateguard.contracts.common import SymbolId
 from stateguard.contracts.config import (
@@ -32,6 +32,12 @@ class EmptyActionRequest(HTTPContract):
 
 class SemanticConfirmRequest(HTTPContract):
     symbol_id: SymbolId
+
+
+class EffectProbeConfirmRequest(HTTPContract):
+    """The function counting delivered value, by qualified name or symbol ID."""
+
+    symbol: str = Field(min_length=1, max_length=512)
 
 
 class PolicyConfirmRequest(HTTPContract):

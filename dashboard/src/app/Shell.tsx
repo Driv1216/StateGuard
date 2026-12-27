@@ -1,13 +1,14 @@
 import { NavLink, Outlet } from "react-router-dom";
 
-import { useDashboardState } from "./state";
+import { jobTitle, useDashboardState } from "./state";
 
 const nav = [
   ["/", "Overview", "01"],
   ["/graph", "Safety Graph", "02"],
   ["/failure-lab", "Failure Lab", "03"],
-  ["/findings", "Findings", "04"],
-  ["/setup", "Project Setup", "05"],
+  ["/explorer", "Sequence Explorer", "04"],
+  ["/findings", "Findings", "05"],
+  ["/setup", "Project Setup", "06"],
 ] as const;
 
 export function Shell() {
@@ -38,9 +39,9 @@ export function Shell() {
             <span>Project</span>
             <strong>{state.project?.project_id ?? "Loading…"}</strong>
           </div>
-          {state.verificationPending ? (
+          {state.verificationPending || state.job?.state === "RUNNING" ? (
             <div className="verification-indicator" role="status">
-              <span aria-hidden="true" /> Verification running
+              <span aria-hidden="true" /> {state.job?.state === "RUNNING" ? jobTitle(state.job.request) : "Verification"} running
             </div>
           ) : state.busyAction ? (
             <div className="busy-indicator" role="status">{state.busyAction}</div>

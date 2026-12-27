@@ -1,17 +1,26 @@
 import type {
   ApplicabilityArtifact,
+  CrashRecoveryPolicy,
+  ExplorationList,
+  ExplorationRun,
+  ExplorationSources,
   FullRun,
   GraphArtifact,
+  Job,
+  JobList,
+  JobRequest,
   ProjectAnalysis,
   ProjectSetup,
   RemediationAssistance,
   ReverificationResult,
+  RunComparison,
   RunList,
   RunReport,
   RuntimeCapability,
   RuntimeConfigRequest,
   SemanticOperation,
   SemanticSnapshot,
+  WorkerDeploymentPolicy,
 } from "./contracts";
 
 export class ApiControlError extends Error {
@@ -37,7 +46,7 @@ export class ApiMalformedResponseError extends Error {
 
 export class ApiBlockedError extends Error {
   constructor() {
-    super("Server data is unavailable while verification is running.");
+    super("This is unavailable while a job is running.");
     this.name = "ApiBlockedError";
   }
 }
@@ -80,10 +89,12 @@ async function request<T>(
 
 const v1 = (value: Record<string, unknown>) => value.schema_version === 1;
 const v2 = (value: Record<string, unknown>) => value.schema_version === 2;
-const v3 = (value: Record<string, unknown>) => value.schema_version === 3;
+const jobRecord = (value: Record<string, unknown>) =>
+  v1(value) && typeof value.job_id === "string" && typeof value.state === "string";
+const applicabilityArtifact = (value: Record<string, unknown>) => Array.isArray(value.scenarios);
 const emptyBody = JSON.stringify({});
 const runArtifact = (value: Record<string, unknown>) =>
-  (v1(value) || v2(value) || v3(value)) && typeof value.run_id === "string";
+  typeof value.schema_version === "number" && value.schema_version >= 1 && value.schema_version <= 4 && typeof value.run_id === "string";
 
 export const api = {
   project: () => request<ProjectSetup>("/api/v1/project", {}, v1),
@@ -110,7 +121,7 @@ export const api = {
     request<ApplicabilityArtifact>(
       "/api/v1/applicability/analyze",
       { method: "POST", body: emptyBody },
-      v2,
+      applicabilityArtifact,
     ),
   assessRuntime: () =>
     request<RuntimeCapability>(
@@ -118,8 +129,6 @@ export const api = {
       { method: "POST", body: emptyBody },
       v1,
     ),
-  createRun: () =>
-    request<FullRun>("/api/v1/runs", { method: "POST", body: emptyBody }, runArtifact),
   runReport: (runId: string) =>
     request<RunReport>(`/api/v1/runs/${encodeURIComponent(runId)}/report`, {}, v1),
   fullRun: (runId: string) =>
@@ -156,11 +165,54 @@ export const api = {
   confirmPolicy: (body: {
     fulfilment?: "CAPTURE_REQUIRED" | "AUTHORIZED_ALLOWED";
     late_authorisation?: "FULFIL_LATER" | "DO_NOT_FULFIL";
+    crash_recovery?: CrashRecoveryPolicy;
+    worker_deployment?: WorkerDeploymentPolicy;
   }) =>
     request<ApplicabilityArtifact>(
       "/api/v1/policy/confirm",
       { method: "POST", body: JSON.stringify(body) },
-      v2,
+      applicabilityArtifact,
+    ),
+  confirmEffectProbe: (symbol: string) =>
+    request<ProjectSetup>(
+      "/api/v1/semantics/probe",
+      { method: "POST", body: JSON.stringify({ symbol }) },
+      v1,
+    ),
+  jobs: () =>
+    request<JobList>("/api/v1/jobs", {}, (value) => v1(value) && Array.isArray(value.jobs)),
+  job: (jobId: string) => request<Job>(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {}, jobRecord),
+  startJob: (body: JobRequest) =>
+    request<Job>("/api/v1/jobs", { method: "POST", body: JSON.stringify(body) }, jobRecord),
+  cancelJob: (jobId: string) =>
+    request<Job>(
+      `/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`,
+      { method: "POST", body: emptyBody },
+      jobRecord,
+    ),
+  explorations: () =>
+    request<ExplorationList>(
+      "/api/v1/explorations",
+      {},
+      (value) => v1(value) && Array.isArray(value.runs),
+    ),
+  exploration: (runId: string) =>
+    request<ExplorationRun>(
+      `/api/v1/explorations/${encodeURIComponent(runId)}`,
+      {},
+      (value) => v1(value) && Array.isArray(value.trials),
+    ),
+  explorationSources: (runId: string) =>
+    request<ExplorationSources>(
+      `/api/v1/explorations/${encodeURIComponent(runId)}/sources`,
+      {},
+      (value) => v1(value) && Array.isArray(value.excerpts),
+    ),
+  compareRuns: (baseRunId: string, currentRunId: string) =>
+    request<RunComparison>(
+      `/api/v1/runs/${encodeURIComponent(baseRunId)}/compare/${encodeURIComponent(currentRunId)}`,
+      {},
+      (value) => Array.isArray(value.changes),
     ),
 };
 

@@ -24,7 +24,7 @@ export function FindingsPage() {
         <div><p className="eyebrow">Evidence source</p><strong>{report ? `${formatDate(report.completed_at)} · ${report.findings.length} findings` : "No recorded run"}</strong></div>
         <label><span>History</span><select disabled={disabled || state.runs.length === 0} value={state.selectedRunId ?? ""} onChange={(event) => void actions.selectRun(event.target.value)}><option value="" disabled>Select a run</option>{state.runs.map((run) => <option key={run.run_id} value={run.run_id}>{formatDate(run.completed_at)} · {run.finding_count} findings</option>)}</select></label>
       </Panel>
-      {state.verificationPending && !report ? <StateMessage kind="blocked" title="Findings unavailable during verification">No report request can be sent while the synchronous server is occupied.</StateMessage> : null}
+      {state.verificationPending && !report ? <StateMessage kind="blocked" title="Findings unavailable during verification">Results appear when the run finishes.</StateMessage> : null}
       {!report ? <StateMessage title="No run report loaded">Run verification or select recorded history to inspect backend findings.</StateMessage> : report.findings.length === 0 ? <StateMessage title="This run returned zero findings">No browser-generated success claim is added. Review the run checks in Failure Lab for their exact result states.</StateMessage> : <div className="findings-list">
         {report.findings.map((finding) => {
           const check = checks.get(finding.check_id);

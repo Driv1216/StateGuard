@@ -28,7 +28,7 @@ export function OverviewPage() {
         Recorded evidence and current analysis stay visibly separate. Nothing on this page turns AI confidence into verification authority.
       </PageHeader>
 
-      {state.verificationPending ? <StateMessage kind="blocked" title="Verification is occupying the server">You can inspect this loaded state and move between pages. All server actions remain disabled until the synchronous run returns.</StateMessage> : null}
+      {state.verificationPending ? <StateMessage kind="blocked" title="Re-verification running">You can still read recorded results. Changes are disabled until it finishes.</StateMessage> : null}
 
       <div className="overview-grid">
         <Panel eyebrow="Configured project" title="Project binding">
@@ -93,7 +93,7 @@ export function OverviewPage() {
           <li className={state.analysis ? "done" : ""}><span>01</span><div><strong>Establish current authority</strong><p>Analyze the project explicitly; passive loading never does this.</p></div></li>
           <li className={state.analysis?.semantics.matching_artifact_current ? "done" : ""}><span>02</span><div><strong>Resolve required semantics and policy</strong><p>Review model suggestions as non-authoritative until confirmed.</p></div></li>
           <li className={state.runtime ? "done" : ""}><span>03</span><div><strong>Assess runtime capability</strong><p>Keep configured runtime separate from proven capability.</p></div></li>
-          <li className={latest ? "done" : ""}><span>04</span><div><strong>Run verification</strong><p>The synchronous server is occupied until the complete evidence artifact returns.</p></div></li>
+          <li className={latest ? "done" : ""}><span>04</span><div><strong>Run verification</strong><p>Runs in the background with live progress. You can cancel it at any time.</p></div></li>
         </ol>
       </Panel>
     </div>

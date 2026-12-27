@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 
 import { useDashboardActions, useDashboardState, useServerActionDisabled } from "../../app/state";
-import type { RuntimeConfigRequest, SemanticOperation, SemanticSelectionOption } from "../../api/contracts";
+import type { CrashRecoveryPolicy, RuntimeConfigRequest, SemanticOperation, SemanticSelectionOption, WorkerDeploymentPolicy } from "../../api/contracts";
 import { Button, DefinitionList, Field, Fingerprint, PageHeader, Panel, StateMessage, StatusBadge, formatDate, formatLocation } from "../../components/ui";
 
 export function ProjectSetupPage() {
@@ -16,7 +16,8 @@ export function ProjectSetupPage() {
         <RuntimeForm />
       </div>
       <SemanticSetup />
-      <PolicySetup />
+      <PolicySetup key={state.project ? "loaded" : "loading"} />
+      <EffectProbeSetup />
       <Panel eyebrow="Project identity" title="Read-only binding">
         {state.project ? <DefinitionList items={[["Project ID", <code>{state.project.project_id}</code>], ["Application target", state.project.configured_app_target], ["Config schema", `v${state.project.config_schema_version}`]]} /> : <StateMessage kind="loading" title="Loading setup">Reading the safe setup projection.</StateMessage>}
       </Panel>
@@ -148,14 +149,33 @@ function PolicySetup() {
   const state = useDashboardState();
   const actions = useDashboardActions();
   const disabled = useServerActionDisabled();
-  const [fulfilment, setFulfilment] = useState<"CAPTURE_REQUIRED" | "AUTHORIZED_ALLOWED">("CAPTURE_REQUIRED");
-  const [late, setLate] = useState<"FULFIL_LATER" | "DO_NOT_FULFIL">("DO_NOT_FULFIL");
+  const [fulfilment, setFulfilment] = useState<"CAPTURE_REQUIRED" | "AUTHORIZED_ALLOWED">(state.project?.configured_fulfilment_policy ?? "CAPTURE_REQUIRED");
+  const [late, setLate] = useState<"FULFIL_LATER" | "DO_NOT_FULFIL">(state.project?.configured_late_authorisation_policy ?? "DO_NOT_FULFIL");
+  const [recovery, setRecovery] = useState<CrashRecoveryPolicy | "">(state.project?.configured_crash_recovery_policy ?? "");
+  const [workers, setWorkers] = useState<WorkerDeploymentPolicy | "">(state.project?.configured_worker_deployment_policy ?? "");
   return <Panel eyebrow="Merchant declaration" title="Payment policy">
     <p className="muted">StateGuard never assumes one universal fulfilment or late-authorisation policy. Confirmation is explicit and re-bound to current analysis authority.</p>
-    {!state.analysis ? <StateMessage title="Analyze before confirming policy">Current implementation evidence is required before policy confirmation.</StateMessage> : <form className="policy-form" onSubmit={(event) => { event.preventDefault(); void actions.confirmPolicy({ fulfilment, late_authorisation: late }); }}>
+    {!state.analysis ? <StateMessage title="Analyze before confirming policy">Current implementation evidence is required before policy confirmation.</StateMessage> : <form className="policy-form" onSubmit={(event) => { event.preventDefault(); void actions.confirmPolicy({ fulfilment, late_authorisation: late, ...(recovery ? { crash_recovery: recovery } : {}), ...(workers ? { worker_deployment: workers } : {}) }); }}>
       <Field label="Fulfilment threshold"><select value={fulfilment} onChange={(event) => setFulfilment(event.target.value as typeof fulfilment)}><option value="CAPTURE_REQUIRED">Capture required</option><option value="AUTHORIZED_ALLOWED">Authorized allowed</option></select></Field>
       <Field label="Late authorisation"><select value={late} onChange={(event) => setLate(event.target.value as typeof late)}><option value="DO_NOT_FULFIL">Do not fulfil</option><option value="FULFIL_LATER">Fulfil later</option></select></Field>
+      <Field label="After a crash during fulfilment" hint="Needed for SG-10 and crash sequences."><select value={recovery} onChange={(event) => setRecovery(event.target.value as typeof recovery)}><option value="">Not answered</option><option value="WEBHOOK_REDELIVERY">Webhook redelivery recovers it</option><option value="SEPARATE_PROCESS">Something else recovers it</option></select></Field>
+      <Field label="Workers in production" hint="Needed for SG-11 and overlap sequences."><select value={workers} onChange={(event) => setWorkers(event.target.value as typeof workers)}><option value="">Not answered</option><option value="MULTIPLE_WORKERS">More than one</option><option value="SINGLE_WORKER">Exactly one</option></select></Field>
       <Button variant="primary" disabled={disabled} type="submit">Confirm policy</Button>
     </form>}
+  </Panel>;
+}
+
+function EffectProbeSetup() {
+  const state = useDashboardState();
+  const actions = useDashboardActions();
+  const disabled = useServerActionDisabled();
+  const [symbol, setSymbol] = useState("");
+  return <Panel eyebrow="Optional" title="Effect probe">
+    <p className="muted">Name a function that takes a payment ID and returns how many times value was really delivered. StateGuard then trusts that count, so a fulfilment function that ignores repeats is not reported as a failure.</p>
+    <DefinitionList items={[["Confirmed probe", state.project?.configured_effect_probe_symbol_id ? <Fingerprint value={state.project.configured_effect_probe_symbol_id} /> : "None"]]} />
+    <form className="probe-form" onSubmit={(event) => { event.preventDefault(); void actions.confirmEffectProbe(symbol.trim()); }}>
+      <Field label="Function"><input required maxLength={512} placeholder="app.domain.passes_for_payment" value={symbol} onChange={(event) => setSymbol(event.target.value)} /></Field>
+      <Button variant="primary" disabled={disabled || !symbol.trim()} type="submit">Confirm probe</Button>
+    </form>
   </Panel>;
 }

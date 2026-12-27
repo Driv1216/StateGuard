@@ -335,3 +335,16 @@ def test_cancelled_verification_publishes_nothing(
     with pytest.raises(OperationCancelledError):
         create_verification_run(repository, config, cancelled=lambda: True)
     assert not (repository / ".stateguard" / "runs").exists()
+
+
+def test_effect_probe_is_confirmed_over_http(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server_factory: ServerFactory
+) -> None:
+    repository, _ = ticketing_merchant(tmp_path, monkeypatch, "hardened")
+    server = server_factory(StateGuardControl(repository))
+    path = "/api/v1/semantics/probe"
+    status, project = _call(server, "POST", path, {"symbol": "app.domain.admission_passes_for"})
+    assert status == 200
+    assert project["configured_effect_probe_symbol_id"].startswith("sgsym_")
+    assert _call(server, "POST", path, {"symbol": "app.domain.missing"})[0] == 422
+    assert _call(server, "POST", path, {})[0] == 422

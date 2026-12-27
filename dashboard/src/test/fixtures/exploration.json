@@ -1,0 +1,985 @@
+{
+ "producer_version": "0.1.0",
+ "generated_at": "2026-12-27T12:43:12.346716Z",
+ "artifact_type": "EXPLORATION_RUN",
+ "schema_version": 1,
+ "run_id": "sgxrun_61271d80d82e4fab8c7c780fae3a99e3",
+ "project_id": "sgproj_12121212121212121212121212121212",
+ "created_at": "2026-12-27T12:43:08.215681Z",
+ "completed_at": "2026-12-27T12:43:12.346716Z",
+ "authority": {
+  "project_source_fingerprint": "sha256:0be2c1b6f7e0a46099aeb4055dacd31725902ce40758295353569e9ac61df721",
+  "graph_fingerprint": "sha256:7ea5f02a968d939309adba1f818b396330250e6fd53fc14d9fde89b7817c46bd",
+  "applicability_fingerprint": "sha256:5e9a619320e4143daa1f168dbe443fe3c1ebce45014344450114162f6da24a28",
+  "effect_probe_symbol_id": null
+ },
+ "target": {
+  "webhook_control_id": "sgcontrol_4ed41d2d905bb0347f7efeb5e4b88c79",
+  "webhook_path": "/webhooks/razorpay",
+  "callback_control_id": "sgcontrol_36af15cacc067e00f2001b69b934ccfe",
+  "callback_path": "/checkout/complete",
+  "customer_value_symbol_id": "sgsym_ecbf9db3c05884dfe97d50e9220a5e8a",
+  "customer_value_name": "app.domain.mint_admission_pass"
+ },
+ "unexplored_webhook_paths": [],
+ "max_depth": 3,
+ "budget_seconds": 180.0,
+ "keep_going": true,
+ "allowed_steps": [
+  "CAPTURED",
+  "DUPLICATE",
+  "AUTHORIZED",
+  "CALLBACK",
+  "CRASH_AT_VALUE",
+  "REDELIVER",
+  "INFLIGHT_DUPLICATE"
+ ],
+ "excluded_steps": [],
+ "planned_count": 33,
+ "trials": [
+  {
+   "ordinal": 1,
+   "execution_id": "sgexec_986599971c814cb7adca137be79d182a",
+   "steps": [
+    "CAPTURED"
+   ],
+   "state": "PASSED",
+   "result": "VERIFIED PASS",
+   "reason": "SEQUENCE_DELIVERED_VALUE_ONCE",
+   "outcome": {
+    "measure": "TARGET_RETURNS",
+    "delivered_count": 1,
+    "target_returned_count": 1,
+    "overlap": null
+   },
+   "duration_ms": 525,
+   "transcript_fingerprints": [
+    "sha256:17606e715b97bb6cddf6c9901500e5b7da05b6fa6d0210cd8d5ef03e6786c35b"
+   ],
+   "diagnostics": [],
+   "requests": [
+    {
+     "ordinal": 0,
+     "role": "CAPTURED_DELIVERY",
+     "worker": "A",
+     "status_code": 200,
+     "returned_count": 1
+    }
+   ],
+   "timeline": [
+    {
+     "at_us": 0,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "REQUEST_RECEIVED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": null
+    },
+    {
+     "at_us": 10250,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_REACHED",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 10293,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_COMPLETED_NORMALLY",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 10821,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_ENTERED",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 11310,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_RETURNED_NORMALLY",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 11587,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "RESPONSE_STARTED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 11797,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "RESPONSE_COMPLETED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    }
+   ]
+  },
+  {
+   "ordinal": 2,
+   "execution_id": "sgexec_2881874f2cb543758cf404ecb736b4cc",
+   "steps": [
+    "CAPTURED",
+    "DUPLICATE"
+   ],
+   "state": "PASSED",
+   "result": "VERIFIED PASS",
+   "reason": "SEQUENCE_DELIVERED_VALUE_ONCE",
+   "outcome": {
+    "measure": "TARGET_RETURNS",
+    "delivered_count": 1,
+    "target_returned_count": 1,
+    "overlap": null
+   },
+   "duration_ms": 565,
+   "transcript_fingerprints": [
+    "sha256:a85d9796150a393c64b30a69edbfd6d313873b1ebf8006a8473bce72a9239d2f"
+   ],
+   "diagnostics": [],
+   "requests": [
+    {
+     "ordinal": 0,
+     "role": "CAPTURED_DELIVERY",
+     "worker": "A",
+     "status_code": 200,
+     "returned_count": 1
+    },
+    {
+     "ordinal": 1,
+     "role": "DUPLICATE_DELIVERY",
+     "worker": "A",
+     "status_code": 200,
+     "returned_count": 0
+    }
+   ],
+   "timeline": [
+    {
+     "at_us": 0,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "REQUEST_RECEIVED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": null
+    },
+    {
+     "at_us": 10107,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_REACHED",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 10138,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_COMPLETED_NORMALLY",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 10634,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_ENTERED",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 11104,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_RETURNED_NORMALLY",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 11365,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "RESPONSE_STARTED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 11551,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "RESPONSE_COMPLETED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 15466,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "REQUEST_RECEIVED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": null
+    },
+    {
+     "at_us": 15960,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "RESPONSE_STARTED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 16108,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "RESPONSE_COMPLETED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    }
+   ]
+  },
+  {
+   "ordinal": 3,
+   "execution_id": "sgexec_3082845f825e474cac2bd8e95d9eb903",
+   "steps": [
+    "CAPTURED",
+    "AUTHORIZED"
+   ],
+   "state": "PASSED",
+   "result": "VERIFIED PASS",
+   "reason": "SEQUENCE_DELIVERED_VALUE_ONCE",
+   "outcome": {
+    "measure": "TARGET_RETURNS",
+    "delivered_count": 1,
+    "target_returned_count": 1,
+    "overlap": null
+   },
+   "duration_ms": 530,
+   "transcript_fingerprints": [
+    "sha256:ffce89a989f89a0a1aa22f9896984fb58137a510dca9e261820d5be8b1340a03"
+   ],
+   "diagnostics": [],
+   "requests": [
+    {
+     "ordinal": 0,
+     "role": "CAPTURED_DELIVERY",
+     "worker": "A",
+     "status_code": 200,
+     "returned_count": 1
+    },
+    {
+     "ordinal": 1,
+     "role": "AUTHORIZED_DELIVERY",
+     "worker": "A",
+     "status_code": 200,
+     "returned_count": 0
+    }
+   ],
+   "timeline": [
+    {
+     "at_us": 0,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "REQUEST_RECEIVED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": null
+    },
+    {
+     "at_us": 10124,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_REACHED",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 10162,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_COMPLETED_NORMALLY",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 10658,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_ENTERED",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 11084,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_RETURNED_NORMALLY",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 11346,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "RESPONSE_STARTED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 11556,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "RESPONSE_COMPLETED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 15554,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "REQUEST_RECEIVED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": null
+    },
+    {
+     "at_us": 16472,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "RESPONSE_STARTED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 16612,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "RESPONSE_COMPLETED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    }
+   ]
+  },
+  {
+   "ordinal": 4,
+   "execution_id": "sgexec_de5b0fee97dd4a8da05ab5495d05536b",
+   "steps": [
+    "CAPTURED",
+    "CALLBACK"
+   ],
+   "state": "FAILED",
+   "result": "VERIFIED FAIL",
+   "reason": "SEQUENCE_DELIVERED_VALUE_MULTIPLE_TIMES",
+   "outcome": {
+    "measure": "TARGET_RETURNS",
+    "delivered_count": 2,
+    "target_returned_count": 2,
+    "overlap": null
+   },
+   "duration_ms": 540,
+   "transcript_fingerprints": [
+    "sha256:ca132a732eeb4f32909720f328b6ebc6ae2ca2a1eb6dbda50bd7e3646f20c700"
+   ],
+   "diagnostics": [],
+   "requests": [
+    {
+     "ordinal": 0,
+     "role": "CAPTURED_DELIVERY",
+     "worker": "A",
+     "status_code": 200,
+     "returned_count": 1
+    },
+    {
+     "ordinal": 1,
+     "role": "BROWSER_CALLBACK",
+     "worker": "A",
+     "status_code": 200,
+     "returned_count": 1
+    }
+   ],
+   "timeline": [
+    {
+     "at_us": 0,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "REQUEST_RECEIVED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": null
+    },
+    {
+     "at_us": 10018,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_REACHED",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 10055,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_COMPLETED_NORMALLY",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 10515,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_ENTERED",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 10976,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_RETURNED_NORMALLY",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 11236,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "RESPONSE_STARTED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 11426,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "RESPONSE_COMPLETED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 15431,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "REQUEST_RECEIVED",
+     "graph_node_id": "sgnode_adf011b0d37719f159a2d89fe9914eef",
+     "status_code": null
+    },
+    {
+     "at_us": 16638,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_REACHED",
+     "graph_node_id": "sgnode_ab42538c01c893f994023d55cdc4c234",
+     "status_code": null
+    },
+    {
+     "at_us": 16653,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_COMPLETED_NORMALLY",
+     "graph_node_id": "sgnode_ab42538c01c893f994023d55cdc4c234",
+     "status_code": null
+    },
+    {
+     "at_us": 16754,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_ENTERED",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 17211,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_RETURNED_NORMALLY",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 17407,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "RESPONSE_STARTED",
+     "graph_node_id": "sgnode_adf011b0d37719f159a2d89fe9914eef",
+     "status_code": 200
+    },
+    {
+     "at_us": 17557,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "RESPONSE_COMPLETED",
+     "graph_node_id": "sgnode_adf011b0d37719f159a2d89fe9914eef",
+     "status_code": 200
+    }
+   ]
+  },
+  {
+   "ordinal": 5,
+   "execution_id": "sgexec_85e22a44f1444b3eaf61ab4af1f56b4e",
+   "steps": [
+    "AUTHORIZED",
+    "CAPTURED"
+   ],
+   "state": "PASSED",
+   "result": "VERIFIED PASS",
+   "reason": "SEQUENCE_DELIVERED_VALUE_ONCE",
+   "outcome": {
+    "measure": "TARGET_RETURNS",
+    "delivered_count": 1,
+    "target_returned_count": 1,
+    "overlap": null
+   },
+   "duration_ms": 571,
+   "transcript_fingerprints": [
+    "sha256:34081c6853142f5dae3e497c03f1628d5b45cc438972513896c60867eccff1f1"
+   ],
+   "diagnostics": [],
+   "requests": [
+    {
+     "ordinal": 0,
+     "role": "AUTHORIZED_DELIVERY",
+     "worker": "A",
+     "status_code": 200,
+     "returned_count": 0
+    },
+    {
+     "ordinal": 1,
+     "role": "CAPTURED_DELIVERY",
+     "worker": "A",
+     "status_code": 200,
+     "returned_count": 1
+    }
+   ],
+   "timeline": [
+    {
+     "at_us": 0,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "REQUEST_RECEIVED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": null
+    },
+    {
+     "at_us": 10571,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "RESPONSE_STARTED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 10815,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "RESPONSE_COMPLETED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 15030,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "REQUEST_RECEIVED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": null
+    },
+    {
+     "at_us": 15891,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_REACHED",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 15926,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_COMPLETED_NORMALLY",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 16421,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_ENTERED",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 16880,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_RETURNED_NORMALLY",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 17136,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "RESPONSE_STARTED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 17302,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "RESPONSE_COMPLETED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    }
+   ]
+  },
+  {
+   "ordinal": 6,
+   "execution_id": "sgexec_902202764d944bf48b994f00a1d72ee8",
+   "steps": [
+    "CALLBACK",
+    "CAPTURED"
+   ],
+   "state": "FAILED",
+   "result": "VERIFIED FAIL",
+   "reason": "SEQUENCE_DELIVERED_VALUE_MULTIPLE_TIMES",
+   "outcome": {
+    "measure": "TARGET_RETURNS",
+    "delivered_count": 2,
+    "target_returned_count": 2,
+    "overlap": null
+   },
+   "duration_ms": 538,
+   "transcript_fingerprints": [
+    "sha256:29f2cc0f682205086c2bf0b4c6a37ad76a3c852abe1ba1a136cb5394ffd29184"
+   ],
+   "diagnostics": [],
+   "requests": [
+    {
+     "ordinal": 0,
+     "role": "BROWSER_CALLBACK",
+     "worker": "A",
+     "status_code": 200,
+     "returned_count": 1
+    },
+    {
+     "ordinal": 1,
+     "role": "CAPTURED_DELIVERY",
+     "worker": "A",
+     "status_code": 200,
+     "returned_count": 1
+    }
+   ],
+   "timeline": [
+    {
+     "at_us": 0,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "REQUEST_RECEIVED",
+     "graph_node_id": "sgnode_adf011b0d37719f159a2d89fe9914eef",
+     "status_code": null
+    },
+    {
+     "at_us": 9181,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_REACHED",
+     "graph_node_id": "sgnode_ab42538c01c893f994023d55cdc4c234",
+     "status_code": null
+    },
+    {
+     "at_us": 9213,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_COMPLETED_NORMALLY",
+     "graph_node_id": "sgnode_ab42538c01c893f994023d55cdc4c234",
+     "status_code": null
+    },
+    {
+     "at_us": 9311,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_ENTERED",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 9897,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_RETURNED_NORMALLY",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 10118,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "RESPONSE_STARTED",
+     "graph_node_id": "sgnode_adf011b0d37719f159a2d89fe9914eef",
+     "status_code": 200
+    },
+    {
+     "at_us": 10301,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "RESPONSE_COMPLETED",
+     "graph_node_id": "sgnode_adf011b0d37719f159a2d89fe9914eef",
+     "status_code": 200
+    },
+    {
+     "at_us": 14203,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "REQUEST_RECEIVED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": null
+    },
+    {
+     "at_us": 16193,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_REACHED",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 16210,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_COMPLETED_NORMALLY",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 16662,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_ENTERED",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 17060,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_RETURNED_NORMALLY",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 17295,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "RESPONSE_STARTED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 17467,
+     "request_ordinal": 1,
+     "worker": "A",
+     "kind": "RESPONSE_COMPLETED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    }
+   ]
+  },
+  {
+   "ordinal": 7,
+   "execution_id": "sgexec_c6b61fca3adc49ee96ad1313f150aa9d",
+   "steps": [
+    "CRASH_AT_VALUE",
+    "REDELIVER"
+   ],
+   "state": "FAILED",
+   "result": "VERIFIED FAIL",
+   "reason": "SEQUENCE_NEVER_DELIVERED_VALUE",
+   "outcome": {
+    "measure": "TARGET_RETURNS",
+    "delivered_count": 0,
+    "target_returned_count": 0,
+    "overlap": null
+   },
+   "duration_ms": 824,
+   "transcript_fingerprints": [
+    "sha256:c0e8e8b51bfcadd7fcacbd070fbb4caf9579453c454a3ad3659d4c33e68c6146",
+    "sha256:21c33a78600677567325e03f3385dfd7abd703946474def41017f582bf5ac148"
+   ],
+   "diagnostics": [],
+   "requests": [
+    {
+     "ordinal": 0,
+     "role": "CRASHED_DELIVERY",
+     "worker": "A",
+     "status_code": null,
+     "returned_count": 0
+    },
+    {
+     "ordinal": 1,
+     "role": "REDELIVERY",
+     "worker": "B",
+     "status_code": 200,
+     "returned_count": 0
+    }
+   ],
+   "timeline": [
+    {
+     "at_us": 0,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "REQUEST_RECEIVED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": null
+    },
+    {
+     "at_us": 9885,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_REACHED",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 9921,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "MERCHANT_ASSIGNMENT_INSTRUCTION_COMPLETED_NORMALLY",
+     "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+     "status_code": null
+    },
+    {
+     "at_us": 10453,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_ENTERED",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 10500,
+     "request_ordinal": 0,
+     "worker": "A",
+     "kind": "CUSTOMER_VALUE_PROCESS_TERMINATED",
+     "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+     "status_code": null
+    },
+    {
+     "at_us": 316455,
+     "request_ordinal": 1,
+     "worker": "B",
+     "kind": "REQUEST_RECEIVED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": null
+    },
+    {
+     "at_us": 326460,
+     "request_ordinal": 1,
+     "worker": "B",
+     "kind": "RESPONSE_STARTED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    },
+    {
+     "at_us": 326684,
+     "request_ordinal": 1,
+     "worker": "B",
+     "kind": "RESPONSE_COMPLETED",
+     "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+     "status_code": 200
+    }
+   ]
+  }
+ ],
+ "outcome": "COUNTEREXAMPLE_FOUND",
+ "stop_reason": "FIRST_FAILURE",
+ "counterexamples": [
+  {
+   "trial_ordinal": 4,
+   "violation": "DUPLICATE_VALUE",
+   "steps": [
+    "CAPTURED",
+    "CALLBACK"
+   ],
+   "delivered_count": 2,
+   "shortest_proven": true
+  },
+  {
+   "trial_ordinal": 7,
+   "violation": "LOST_VALUE",
+   "steps": [
+    "CRASH_AT_VALUE",
+    "REDELIVER"
+   ],
+   "delivered_count": 0,
+   "shortest_proven": true
+  }
+ ],
+ "sources": [
+  {
+   "graph_node_id": "sgnode_0d83091c0753ea5d0df94df3342ebb91",
+   "label": "WEBHOOK POST /webhooks/razorpay",
+   "location": {
+    "path": "app/main.py",
+    "line_start": 27,
+    "column_start": 0,
+    "line_end": 56,
+    "column_end": 49
+   },
+   "file_fingerprint": "sha256:fbdbd4dd992311e85c36b879fce38c4cb2919b340c83df3393c044313533eb9e"
+  },
+  {
+   "graph_node_id": "sgnode_3ef9f9ec52f2a2ff03a0dfcf5d2d1424",
+   "label": "Merchant payment state SUBSCRIPT_WRITE",
+   "location": {
+    "path": "app/main.py",
+    "line_start": 27,
+    "column_start": 0,
+    "line_end": 56,
+    "column_end": 49
+   },
+   "file_fingerprint": "sha256:fbdbd4dd992311e85c36b879fce38c4cb2919b340c83df3393c044313533eb9e"
+  },
+  {
+   "graph_node_id": "sgnode_72796ce3922850986c36e25711ff465a",
+   "label": "app.domain.mint_admission_pass",
+   "location": {
+    "path": "app/domain.py",
+    "line_start": 19,
+    "column_start": 0,
+    "line_end": 25,
+    "column_end": 67
+   },
+   "file_fingerprint": "sha256:c79c182b38c1db708b2b2f9704b27f5efda8d72a5e46235bc76e36004d2e0158"
+  },
+  {
+   "graph_node_id": "sgnode_ab42538c01c893f994023d55cdc4c234",
+   "label": "Merchant payment state SUBSCRIPT_WRITE",
+   "location": {
+    "path": "app/main.py",
+    "line_start": 60,
+    "column_start": 0,
+    "line_end": 80,
+    "column_end": 50
+   },
+   "file_fingerprint": "sha256:fbdbd4dd992311e85c36b879fce38c4cb2919b340c83df3393c044313533eb9e"
+  },
+  {
+   "graph_node_id": "sgnode_adf011b0d37719f159a2d89fe9914eef",
+   "label": "CHECKOUT_CALLBACK POST /checkout/complete",
+   "location": {
+    "path": "app/main.py",
+    "line_start": 60,
+    "column_start": 0,
+    "line_end": 80,
+    "column_end": 50
+   },
+   "file_fingerprint": "sha256:fbdbd4dd992311e85c36b879fce38c4cb2919b340c83df3393c044313533eb9e"
+  }
+ ],
+ "run_fingerprint": "sha256:582f7454b46590dfeefb0ce776cdf4c02074a6587fe100e622f928d23ddf9168"
+}

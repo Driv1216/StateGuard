@@ -36,7 +36,13 @@ export interface ProjectSetup {
   configured_customer_value_symbol_id: string | null;
   configured_fulfilment_policy: "CAPTURE_REQUIRED" | "AUTHORIZED_ALLOWED" | null;
   configured_late_authorisation_policy: "FULFIL_LATER" | "DO_NOT_FULFIL" | null;
+  configured_crash_recovery_policy: CrashRecoveryPolicy | null;
+  configured_worker_deployment_policy: WorkerDeploymentPolicy | null;
+  configured_effect_probe_symbol_id: string | null;
 }
+
+export type CrashRecoveryPolicy = "WEBHOOK_REDELIVERY" | "SEPARATE_PROCESS";
+export type WorkerDeploymentPolicy = "SINGLE_WORKER" | "MULTIPLE_WORKERS";
 
 export interface RuntimeSetup {
   mode: "managed" | "byo" | "static";
@@ -295,7 +301,7 @@ export interface RunCheck {
 }
 
 export interface RunReport {
-  schema_version: 1 | 2 | 3;
+  schema_version: number;
   run_id: string;
   status: "COMPLETED";
   created_at: string;
@@ -375,6 +381,179 @@ export interface ReverificationResult {
   run: FullRun;
   comparison: FindingComparison;
 }
+
+export type CheckChangeKind =
+  | "NEW_FAILURE"
+  | "STILL_FAILING"
+  | "RESOLVED"
+  | "NO_LONGER_PROVEN"
+  | "OTHER_CHANGE"
+  | "UNCHANGED";
+
+export interface CheckChange {
+  check_key: string;
+  scenario_id: string;
+  assertion_key: string;
+  before: ResultState | null;
+  after: ResultState | null;
+  change: CheckChangeKind;
+}
+
+export interface RunComparison {
+  base_run_id: string;
+  current_run_id: string;
+  changes: CheckChange[];
+}
+
+export type SequenceStep =
+  | "CAPTURED"
+  | "DUPLICATE"
+  | "AUTHORIZED"
+  | "CALLBACK"
+  | "CRASH_AT_VALUE"
+  | "REDELIVER"
+  | "INFLIGHT_DUPLICATE";
+
+export type JobRequest =
+  | { kind: "VERIFY" }
+  | { kind: "EXPLORE"; max_depth: number; budget_seconds: number; keep_going: boolean };
+
+export type JobState = "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED" | "INTERRUPTED";
+
+export interface ControlErrorBody { code: string; message: string }
+
+export interface Job {
+  schema_version: 1;
+  job_id: string;
+  request: JobRequest;
+  state: JobState;
+  created_at: string;
+  finished_at: string | null;
+  cancel_requested: boolean;
+  run_id: string | null;
+  error: ControlErrorBody | null;
+  last_event_sequence: number;
+}
+
+export interface JobList { schema_version: 1; jobs: Job[] }
+
+export interface JobProgress {
+  kind:
+    | "STARTED"
+    | "SCENARIO_STARTED"
+    | "CHECK_FINISHED"
+    | "SEQUENCE_STARTED"
+    | "SEQUENCE_FINISHED"
+    | "PUBLISHING";
+  completed: number;
+  total: number;
+  scenario_id?: string | null;
+  assertion_key?: string | null;
+  steps?: SequenceStep[];
+  result?: ResultState | null;
+  reason?: string | null;
+  delivered_count?: number | null;
+}
+
+export interface JobEvent {
+  job_id: string;
+  sequence: number;
+  at: string;
+  state: JobState;
+  progress: JobProgress | null;
+  run_id: string | null;
+  error: ControlErrorBody | null;
+}
+
+export type ExplorationOutcome = "COUNTEREXAMPLE_FOUND" | "NO_FAILURE_FOUND" | "INCOMPLETE";
+export type TrialState = "PASSED" | "FAILED" | "UNVERIFIED" | "NOT_REALIZED";
+
+export interface Counterexample {
+  trial_ordinal: number;
+  violation: "DUPLICATE_VALUE" | "LOST_VALUE";
+  steps: SequenceStep[];
+  delivered_count: number;
+  shortest_proven: boolean;
+}
+
+export interface ExplorationListItem {
+  run_id: string;
+  completed_at: string;
+  outcome: ExplorationOutcome;
+  stop_reason: string;
+  max_depth: number;
+  tried_count: number;
+  planned_count: number;
+  counterexamples: Counterexample[];
+  webhook_path: string;
+}
+
+export interface ExplorationList { schema_version: 1; runs: ExplorationListItem[] }
+
+export interface ReplayRequest {
+  ordinal: number;
+  role: string;
+  worker: "A" | "B";
+  status_code?: number | null;
+  returned_count: number;
+}
+
+export interface ReplayEvent {
+  at_us: number;
+  request_ordinal: number;
+  worker: "A" | "B";
+  kind: string;
+  graph_node_id: string;
+  status_code?: number | null;
+}
+
+export interface SequenceTrial {
+  ordinal: number;
+  steps: SequenceStep[];
+  state: TrialState;
+  result: ResultState;
+  reason: string;
+  outcome?: {
+    measure: "TARGET_RETURNS" | "EFFECT_PROBE";
+    delivered_count: number | null;
+    target_returned_count: number;
+  } | null;
+  duration_ms: number;
+  requests: ReplayRequest[];
+  timeline: ReplayEvent[];
+}
+
+export interface ExplorationRun {
+  schema_version: 1;
+  artifact_type: "EXPLORATION_RUN";
+  run_id: string;
+  created_at: string;
+  completed_at: string;
+  run_fingerprint: string;
+  target: { webhook_path: string; callback_path?: string | null; customer_value_name: string };
+  unexplored_webhook_paths: string[];
+  max_depth: number;
+  budget_seconds: number;
+  planned_count: number;
+  allowed_steps: SequenceStep[];
+  excluded_steps: Array<{ step: SequenceStep; reason: string }>;
+  trials: SequenceTrial[];
+  outcome: ExplorationOutcome;
+  stop_reason: string;
+  counterexamples: Counterexample[];
+}
+
+export interface SourceExcerpt {
+  graph_node_id: string;
+  label: string;
+  path: string;
+  line_start: number;
+  line_end: number;
+  first_line: number;
+  lines: string[] | null;
+}
+
+export interface ExplorationSources { schema_version: 1; run_id: string; excerpts: SourceExcerpt[] }
 
 export type RuntimeConfigRequest =
   | { mode: "static" }

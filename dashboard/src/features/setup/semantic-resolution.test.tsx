@@ -145,7 +145,7 @@ describe("ProjectSetupPage semantic workflow integration", () => {
           },
           configured_customer_value_symbol_id: null,
           configured_fulfilment_policy: null,
-          configured_late_authorisation_policy: null,
+          configured_late_authorisation_policy: null, configured_crash_recovery_policy: null, configured_worker_deployment_policy: null, configured_effect_probe_symbol_id: null,
         });
       }
       if (path === "/api/v1/semantics/resolve" && init?.method === "POST") {
@@ -173,6 +173,9 @@ describe("ProjectSetupPage semantic workflow integration", () => {
           human_basis: null,
           human_acted_at: null,
         });
+      }
+      if (path === "/api/v1/jobs") {
+        return json({ schema_version: 1, jobs: [] });
       }
       if (path === "/api/v1/runs") {
         return json({ schema_version: 1, runs: [] });

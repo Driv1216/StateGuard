@@ -24,6 +24,7 @@ from stateguard.jobs.contracts import JobRequest
 from stateguard.jobs.service import JobService
 
 from .contracts import (
+    EffectProbeConfirmRequest,
     EmptyActionRequest,
     HealthV1,
     PolicyConfirmRequest,
@@ -49,6 +50,7 @@ _EXACT_ROUTES: dict[str, dict[str, str]] = {
     "/api/v1/semantics": {"GET": "/api/v1/semantics"},
     "/api/v1/semantics/resolve": {"POST": "/api/v1/semantics/resolve"},
     "/api/v1/semantics/confirm": {"POST": "/api/v1/semantics/confirm"},
+    "/api/v1/semantics/probe": {"POST": "/api/v1/semantics/probe"},
     "/api/v1/policy/confirm": {"POST": "/api/v1/policy/confirm"},
     "/api/v1/applicability/analyze": {"POST": "/api/v1/applicability/analyze"},
     "/api/v1/runtime/assess": {"POST": "/api/v1/runtime/assess"},
@@ -464,6 +466,8 @@ class ControlRequestHandler(BaseHTTPRequestHandler):
             return EmptyActionRequest.model_validate(payload)
         if route == "/api/v1/semantics/confirm":
             return SemanticConfirmRequest.model_validate(payload)
+        if route == "/api/v1/semantics/probe":
+            return EffectProbeConfirmRequest.model_validate(payload)
         if route == "/api/v1/policy/confirm":
             return PolicyConfirmRequest.model_validate(payload)
         if route == "/api/v1/config/ai":
@@ -496,6 +500,9 @@ class ControlRequestHandler(BaseHTTPRequestHandler):
         if route == "/api/v1/semantics/confirm":
             semantic_request = cast(SemanticConfirmRequest, request)
             return HTTPStatus.OK, asyncio.run(control.confirm_semantics(semantic_request.symbol_id))
+        if route == "/api/v1/semantics/probe":
+            probe_request = cast(EffectProbeConfirmRequest, request)
+            return HTTPStatus.OK, control.confirm_effect_probe(probe_request.symbol)
         if route == "/api/v1/policy/confirm":
             policy_request = cast(PolicyConfirmRequest, request)
             return HTTPStatus.OK, control.confirm_policy(
