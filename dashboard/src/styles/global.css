@@ -385,3 +385,6 @@ form { display: grid; gap: 13px; }
   .replay-layout { grid-template-columns: minmax(0, 1fr); }
   .explore-form { grid-template-columns: 1fr 1fr; }
 }
+
+.recorded-banner { margin: 0; padding: 11px clamp(24px, 4vw, 58px); border-bottom: 1px solid var(--line-soft); background: #122824; color: #cfe9e2; font-size: .75rem; }
+.recorded-banner a { color: var(--accent); }

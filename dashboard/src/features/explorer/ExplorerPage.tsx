@@ -20,6 +20,7 @@ const STOPPED: Record<string, string> = {
 };
 const EXCLUSIONS: Record<string, string> = {
   NO_CHECKOUT_CALLBACK: "no checkout callback reaches the fulfilment function",
+  CHECKOUT_CALLBACK_UNRESOLVED: "StateGuard could not tell how the checkout callback reaches the fulfilment function, so callback bugs are not covered",
   CRASH_RECOVERY_UNDECLARED: "confirm how crashed payments recover in Project Setup",
   CRASH_RECOVERY_IS_SEPARATE: "crashed payments recover outside webhook redelivery",
   WORKER_DEPLOYMENT_UNDECLARED: "confirm how many workers run in Project Setup",

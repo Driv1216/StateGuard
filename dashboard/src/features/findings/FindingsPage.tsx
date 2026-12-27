@@ -1,13 +1,13 @@
 import { useMemo, useState } from "react";
 
-import { useDashboardActions, useDashboardState, useServerActionDisabled } from "../../app/state";
+import { useDashboardActions, useDashboardState, useReadDisabled, useServerActionDisabled } from "../../app/state";
 import type { Finding, FullRun, JsonRecord, RunCheck } from "../../api/contracts";
 import { Button, DefinitionList, Dialog, EvidenceBadge, PageHeader, Panel, StateMessage, StatusBadge, formatDate, formatLocation } from "../../components/ui";
 
 export function FindingsPage() {
   const state = useDashboardState();
   const actions = useDashboardActions();
-  const disabled = useServerActionDisabled();
+  const readDisabled = useReadDisabled();
   const [openFinding, setOpenFinding] = useState<Finding | null>(null);
   const report = state.selectedReport;
   const checks = useMemo(() => new Map(report?.checks.map((check) => [check.check_id, check])), [report]);
@@ -22,7 +22,7 @@ export function FindingsPage() {
       </PageHeader>
       <Panel className="run-toolbar">
         <div><p className="eyebrow">Evidence source</p><strong>{report ? `${formatDate(report.completed_at)} · ${report.findings.length} findings` : "No recorded run"}</strong></div>
-        <label><span>History</span><select disabled={disabled || state.runs.length === 0} value={state.selectedRunId ?? ""} onChange={(event) => void actions.selectRun(event.target.value)}><option value="" disabled>Select a run</option>{state.runs.map((run) => <option key={run.run_id} value={run.run_id}>{formatDate(run.completed_at)} · {run.finding_count} findings</option>)}</select></label>
+        <label><span>History</span><select disabled={readDisabled || state.runs.length === 0} value={state.selectedRunId ?? ""} onChange={(event) => void actions.selectRun(event.target.value)}><option value="" disabled>Select a run</option>{state.runs.map((run) => <option key={run.run_id} value={run.run_id}>{formatDate(run.completed_at)} · {run.finding_count} findings</option>)}</select></label>
       </Panel>
       {state.verificationPending && !report ? <StateMessage kind="blocked" title="Findings unavailable during verification">Results appear when the run finishes.</StateMessage> : null}
       {!report ? <StateMessage title="No run report loaded">Run verification or select recorded history to inspect backend findings.</StateMessage> : report.findings.length === 0 ? <StateMessage title="This run returned zero findings">No browser-generated success claim is added. Review the run checks in Failure Lab for their exact result states.</StateMessage> : <div className="findings-list">

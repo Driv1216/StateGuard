@@ -23,6 +23,8 @@ import type {
   WorkerDeploymentPolicy,
 } from "./contracts";
 
+import { RECORDED, recordedUrl } from "./recorded";
+
 export class ApiControlError extends Error {
   constructor(public readonly code: string, message: string, public readonly status: number) {
     super(message);
@@ -51,6 +53,13 @@ export class ApiBlockedError extends Error {
   }
 }
 
+export class ApiRecordedError extends Error {
+  constructor() {
+    super("This is a recorded demo. Install StateGuard to run it on your own code.");
+    this.name = "ApiRecordedError";
+  }
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -59,9 +68,10 @@ async function request<T>(
   options: RequestInit = {},
   validate: (value: Record<string, unknown>) => boolean = () => true,
 ): Promise<T> {
+  if (RECORDED && options.method) throw new ApiRecordedError();
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetch(RECORDED ? recordedUrl(path) : path, {
       ...options,
       headers: options.body
         ? { "Content-Type": "application/json", ...(options.headers ?? {}) }

@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from "react-router-dom";
 
+import { RECORDED } from "../api/recorded";
 import { jobTitle, useDashboardState } from "./state";
 
 const nav = [
@@ -30,7 +31,9 @@ export function Shell() {
         </nav>
         <div className="sidebar-foot">
           <span className="connection-dot" aria-hidden="true" />
-          <div><strong>Local control</strong><span>Same-origin /api/v1</span></div>
+          {RECORDED
+            ? <div><strong>Recorded demo</strong><span>Read only</span></div>
+            : <div><strong>Local control</strong><span>Same-origin /api/v1</span></div>}
         </div>
       </aside>
       <div className="workspace">
@@ -50,6 +53,7 @@ export function Shell() {
           )}
         </header>
         <main id="main-content" tabIndex={-1}>
+          {RECORDED ? <p className="recorded-banner">Recorded from real StateGuard runs, so nothing runs on this page. The history shows one ticketing app three times: with its bug, after a fix that looks right, and after a fix that holds. <a href="https://github.com/Driv1216/StateGuard">Run it yourself</a></p> : null}
           {state.startupError ? <div className="global-error" role="alert">{state.startupError}</div> : null}
           {state.actionError ? <div className="global-error" role="alert">{state.actionError}</div> : null}
           <Outlet />

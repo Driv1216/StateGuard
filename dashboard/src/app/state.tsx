@@ -11,6 +11,7 @@ import {
 
 import { ApiBlockedError, api, errorMessage } from "../api/client";
 import { type StreamState, followJob } from "../api/jobStream";
+import { RECORDED } from "../api/recorded";
 import type {
   ApplicabilityArtifact,
   ExplorationListItem,
@@ -448,7 +449,9 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       loadExplorations: () =>
         perform("Loading explorations", async () => {
           const list = (await api.explorations()).runs;
-          if (list[0] && !stateRef.current.exploration) await openExploration(list[0].run_id);
+          // The recorded demo opens on the failure it exists to show.
+          const first = (RECORDED && list.find((item) => item.counterexamples.length > 0)) || list[0];
+          if (first && !stateRef.current.exploration) await openExploration(first.run_id);
           return list;
         }, (value) => dispatch({ type: "explorations", value }), "read"),
       selectExploration: (runId) =>
@@ -529,7 +532,7 @@ export function useDashboardActions() {
 
 export function useServerActionDisabled() {
   const { loading, busyAction, verificationPending, job } = useDashboardState();
-  return loading || busyAction !== null || verificationPending || job?.state === "RUNNING";
+  return RECORDED || loading || busyAction !== null || verificationPending || job?.state === "RUNNING";
 }
 
 export function useReadDisabled() {
