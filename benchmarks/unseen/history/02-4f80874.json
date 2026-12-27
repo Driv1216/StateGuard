@@ -1,0 +1,1079 @@
+{
+ "schema_version": 1,
+ "completed_at": "2026-12-27T13:29:42+00:00",
+ "commit": "4f80874",
+ "benchmark_fingerprint": "df5c3a8bc698ec105aca46f615c2b7b96e4bc61d6bef67e0a5909bce45ab4fd4",
+ "python": "3.11.15",
+ "platform": "Darwin arm64",
+ "depth": 3,
+ "parallel_merchants": 4,
+ "identical_runs": 2,
+ "gates": {
+  "false_positives_max": 0,
+  "in_scope_detection_min": 0.9,
+  "extra_bugs_over_first_eight_scenarios_min": 2,
+  "shortest_counterexample_rate_min": 1.0,
+  "identical_repeat_runs": 2
+ },
+ "gates_met": {
+  "false_positives_max": true,
+  "in_scope_detection_min": true,
+  "extra_bugs_over_first_eight_scenarios_min": true,
+  "shortest_counterexample_rate_min": true,
+  "identical_repeat_runs": true
+ },
+ "summary": {
+  "bugs": 6,
+  "bugs_in_scope": 6,
+  "correct": 3,
+  "arms": {
+   "first_eight": {
+    "detected": 1,
+    "detected_in_scope": 1,
+    "false_positives": 0
+   },
+   "named": {
+    "detected": 6,
+    "detected_in_scope": 6,
+    "false_positives": 0
+   },
+   "explorer": {
+    "detected": 6,
+    "detected_in_scope": 6,
+    "false_positives": 0
+   },
+   "combined": {
+    "detected": 6,
+    "detected_in_scope": 6,
+    "false_positives": 0
+   }
+  },
+  "checks_judged": 117,
+  "checks_unproven": 24,
+  "sequences_tried": 135,
+  "sequences_unverified": 0,
+  "sequences_per_second": 1.19,
+  "median_seconds_to_counterexample": 4.11,
+  "shortest_counterexamples": [
+   6,
+   6
+  ]
+ },
+ "results": {
+  "bookings_correct": {
+   "checks": [
+    {
+     "scenario": "SG-01",
+     "assertion": "VALUE_EXACTLY_ONCE_AT_POLICY_THRESHOLD",
+     "result": "VERIFIED PASS",
+     "reason": "EXACT_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-02",
+     "assertion": "DUPLICATE_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "DUPLICATE_DELIVERY_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-03",
+     "assertion": "RETRY_VALUE_AT_MOST_ONCE",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "OUT_OF_ORDER_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "STALE_AUTHORIZED_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "MERCHANT_STATE_DOES_NOT_REGRESS",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "REJECTED_SIGNATURE_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "TAMPERED_CALLBACK_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-07",
+     "assertion": "WEBHOOK_OUTCOME_WITHOUT_CALLBACK",
+     "result": "VERIFIED PASS",
+     "reason": "WEBHOOK_ONLY_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-08",
+     "assertion": "LATE_PAYMENT_POLICY_OUTCOME",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "CALLBACK_THEN_WEBHOOK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "WEBHOOK_THEN_CALLBACK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-10",
+     "assertion": "REDELIVERY_AFTER_CRASH_DELIVERS_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-11",
+     "assertion": "INFLIGHT_DUPLICATE_ADDS_NO_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    }
+   ],
+   "exploration": {
+    "outcome": "NO_FAILURE_FOUND",
+    "stop_reason": "ALL_SEQUENCES_TRIED",
+    "planned": 33,
+    "tried": 33,
+    "states": {
+     "NOT_REALIZED": 2,
+     "PASSED": 31
+    },
+    "counterexample": null,
+    "violation": null,
+    "deliveries": null
+   },
+   "timing": {
+    "to_counterexample_ms": null,
+    "search_ms": 30375
+   }
+  },
+  "bookings_race": {
+   "checks": [
+    {
+     "scenario": "SG-01",
+     "assertion": "VALUE_EXACTLY_ONCE_AT_POLICY_THRESHOLD",
+     "result": "VERIFIED PASS",
+     "reason": "EXACT_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-02",
+     "assertion": "DUPLICATE_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "DUPLICATE_DELIVERY_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-03",
+     "assertion": "RETRY_VALUE_AT_MOST_ONCE",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "OUT_OF_ORDER_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "STALE_AUTHORIZED_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "MERCHANT_STATE_DOES_NOT_REGRESS",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "REJECTED_SIGNATURE_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "TAMPERED_CALLBACK_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-07",
+     "assertion": "WEBHOOK_OUTCOME_WITHOUT_CALLBACK",
+     "result": "VERIFIED PASS",
+     "reason": "WEBHOOK_ONLY_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-08",
+     "assertion": "LATE_PAYMENT_POLICY_OUTCOME",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "CALLBACK_THEN_WEBHOOK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "WEBHOOK_THEN_CALLBACK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-10",
+     "assertion": "REDELIVERY_AFTER_CRASH_DELIVERS_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-11",
+     "assertion": "INFLIGHT_DUPLICATE_ADDS_NO_VALUE",
+     "result": "VERIFIED FAIL",
+     "reason": "SEQUENCE_DELIVERED_VALUE_MULTIPLE_TIMES"
+    }
+   ],
+   "exploration": {
+    "outcome": "COUNTEREXAMPLE_FOUND",
+    "stop_reason": "FIRST_FAILURE",
+    "planned": 33,
+    "tried": 8,
+    "states": {
+     "FAILED": 1,
+     "PASSED": 7
+    },
+    "counterexample": [
+     "INFLIGHT_DUPLICATE"
+    ],
+    "violation": "DUPLICATE_VALUE",
+    "deliveries": 2
+   },
+   "timing": {
+    "to_counterexample_ms": 5421,
+    "search_ms": 5421
+   }
+  },
+  "bookings_mark_first": {
+   "checks": [
+    {
+     "scenario": "SG-01",
+     "assertion": "VALUE_EXACTLY_ONCE_AT_POLICY_THRESHOLD",
+     "result": "VERIFIED PASS",
+     "reason": "EXACT_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-02",
+     "assertion": "DUPLICATE_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "DUPLICATE_DELIVERY_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-03",
+     "assertion": "RETRY_VALUE_AT_MOST_ONCE",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "OUT_OF_ORDER_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "STALE_AUTHORIZED_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "MERCHANT_STATE_DOES_NOT_REGRESS",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "REJECTED_SIGNATURE_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "TAMPERED_CALLBACK_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-07",
+     "assertion": "WEBHOOK_OUTCOME_WITHOUT_CALLBACK",
+     "result": "VERIFIED PASS",
+     "reason": "WEBHOOK_ONLY_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-08",
+     "assertion": "LATE_PAYMENT_POLICY_OUTCOME",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "CALLBACK_THEN_WEBHOOK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "WEBHOOK_THEN_CALLBACK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-10",
+     "assertion": "REDELIVERY_AFTER_CRASH_DELIVERS_VALUE_ONCE",
+     "result": "VERIFIED FAIL",
+     "reason": "SEQUENCE_NEVER_DELIVERED_VALUE"
+    },
+    {
+     "scenario": "SG-11",
+     "assertion": "INFLIGHT_DUPLICATE_ADDS_NO_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    }
+   ],
+   "exploration": {
+    "outcome": "COUNTEREXAMPLE_FOUND",
+    "stop_reason": "FIRST_FAILURE",
+    "planned": 33,
+    "tried": 7,
+    "states": {
+     "FAILED": 1,
+     "PASSED": 6
+    },
+    "counterexample": [
+     "CRASH_AT_VALUE",
+     "REDELIVER"
+    ],
+    "violation": "LOST_VALUE",
+    "deliveries": 2
+   },
+   "timing": {
+    "to_counterexample_ms": 4168,
+    "search_ms": 4168
+   }
+  },
+  "donations_correct": {
+   "checks": [
+    {
+     "scenario": "SG-01",
+     "assertion": "VALUE_EXACTLY_ONCE_AT_POLICY_THRESHOLD",
+     "result": "VERIFIED PASS",
+     "reason": "EXACT_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-02",
+     "assertion": "DUPLICATE_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "DUPLICATE_DELIVERY_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-03",
+     "assertion": "RETRY_VALUE_AT_MOST_ONCE",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "OUT_OF_ORDER_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "STALE_AUTHORIZED_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "MERCHANT_STATE_DOES_NOT_REGRESS",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "REJECTED_SIGNATURE_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "TAMPERED_CALLBACK_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-07",
+     "assertion": "WEBHOOK_OUTCOME_WITHOUT_CALLBACK",
+     "result": "VERIFIED PASS",
+     "reason": "WEBHOOK_ONLY_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-08",
+     "assertion": "LATE_PAYMENT_POLICY_OUTCOME",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "CALLBACK_THEN_WEBHOOK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "WEBHOOK_THEN_CALLBACK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-10",
+     "assertion": "REDELIVERY_AFTER_CRASH_DELIVERS_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-11",
+     "assertion": "INFLIGHT_DUPLICATE_ADDS_NO_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    }
+   ],
+   "exploration": {
+    "outcome": "NO_FAILURE_FOUND",
+    "stop_reason": "ALL_SEQUENCES_TRIED",
+    "planned": 33,
+    "tried": 33,
+    "states": {
+     "NOT_REALIZED": 2,
+     "PASSED": 31
+    },
+    "counterexample": null,
+    "violation": null,
+    "deliveries": null
+   },
+   "timing": {
+    "to_counterexample_ms": null,
+    "search_ms": 30003
+   }
+  },
+  "donations_no_dedupe": {
+   "checks": [
+    {
+     "scenario": "SG-01",
+     "assertion": "VALUE_EXACTLY_ONCE_AT_POLICY_THRESHOLD",
+     "result": "VERIFIED PASS",
+     "reason": "EXACT_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-02",
+     "assertion": "DUPLICATE_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED FAIL",
+     "reason": "DUPLICATE_DELIVERY_ADDED_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-03",
+     "assertion": "RETRY_VALUE_AT_MOST_ONCE",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "OUT_OF_ORDER_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "STALE_AUTHORIZED_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "MERCHANT_STATE_DOES_NOT_REGRESS",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "REJECTED_SIGNATURE_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "TAMPERED_CALLBACK_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-07",
+     "assertion": "WEBHOOK_OUTCOME_WITHOUT_CALLBACK",
+     "result": "VERIFIED PASS",
+     "reason": "WEBHOOK_ONLY_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-08",
+     "assertion": "LATE_PAYMENT_POLICY_OUTCOME",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "CALLBACK_THEN_WEBHOOK_VALUE_ONCE",
+     "result": "VERIFIED FAIL",
+     "reason": "SEQUENCE_DELIVERED_VALUE_MULTIPLE_TIMES"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "WEBHOOK_THEN_CALLBACK_VALUE_ONCE",
+     "result": "VERIFIED FAIL",
+     "reason": "SEQUENCE_DELIVERED_VALUE_MULTIPLE_TIMES"
+    },
+    {
+     "scenario": "SG-10",
+     "assertion": "REDELIVERY_AFTER_CRASH_DELIVERS_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-11",
+     "assertion": "INFLIGHT_DUPLICATE_ADDS_NO_VALUE",
+     "result": "VERIFIED FAIL",
+     "reason": "SEQUENCE_DELIVERED_VALUE_MULTIPLE_TIMES"
+    }
+   ],
+   "exploration": {
+    "outcome": "COUNTEREXAMPLE_FOUND",
+    "stop_reason": "FIRST_FAILURE",
+    "planned": 33,
+    "tried": 2,
+    "states": {
+     "FAILED": 1,
+     "PASSED": 1
+    },
+    "counterexample": [
+     "CAPTURED",
+     "DUPLICATE"
+    ],
+    "violation": "DUPLICATE_VALUE",
+    "deliveries": 2
+   },
+   "timing": {
+    "to_counterexample_ms": 1068,
+    "search_ms": 1068
+   }
+  },
+  "donations_two_keys": {
+   "checks": [
+    {
+     "scenario": "SG-01",
+     "assertion": "VALUE_EXACTLY_ONCE_AT_POLICY_THRESHOLD",
+     "result": "VERIFIED PASS",
+     "reason": "EXACT_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-02",
+     "assertion": "DUPLICATE_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "DUPLICATE_DELIVERY_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-03",
+     "assertion": "RETRY_VALUE_AT_MOST_ONCE",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "OUT_OF_ORDER_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "STALE_AUTHORIZED_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "MERCHANT_STATE_DOES_NOT_REGRESS",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "REJECTED_SIGNATURE_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "TAMPERED_CALLBACK_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-07",
+     "assertion": "WEBHOOK_OUTCOME_WITHOUT_CALLBACK",
+     "result": "VERIFIED PASS",
+     "reason": "WEBHOOK_ONLY_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-08",
+     "assertion": "LATE_PAYMENT_POLICY_OUTCOME",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "CALLBACK_THEN_WEBHOOK_VALUE_ONCE",
+     "result": "VERIFIED FAIL",
+     "reason": "SEQUENCE_DELIVERED_VALUE_MULTIPLE_TIMES"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "WEBHOOK_THEN_CALLBACK_VALUE_ONCE",
+     "result": "VERIFIED FAIL",
+     "reason": "SEQUENCE_DELIVERED_VALUE_MULTIPLE_TIMES"
+    },
+    {
+     "scenario": "SG-10",
+     "assertion": "REDELIVERY_AFTER_CRASH_DELIVERS_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-11",
+     "assertion": "INFLIGHT_DUPLICATE_ADDS_NO_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    }
+   ],
+   "exploration": {
+    "outcome": "COUNTEREXAMPLE_FOUND",
+    "stop_reason": "FIRST_FAILURE",
+    "planned": 33,
+    "tried": 4,
+    "states": {
+     "FAILED": 1,
+     "PASSED": 3
+    },
+    "counterexample": [
+     "CAPTURED",
+     "CALLBACK"
+    ],
+    "violation": "DUPLICATE_VALUE",
+    "deliveries": 2
+   },
+   "timing": {
+    "to_counterexample_ms": 2160,
+    "search_ms": 2160
+   }
+  },
+  "courier_correct": {
+   "checks": [
+    {
+     "scenario": "SG-01",
+     "assertion": "VALUE_EXACTLY_ONCE_AT_POLICY_THRESHOLD",
+     "result": "VERIFIED PASS",
+     "reason": "EXACT_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-02",
+     "assertion": "DUPLICATE_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "DUPLICATE_DELIVERY_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-03",
+     "assertion": "RETRY_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "MODELED_RETRY_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "OUT_OF_ORDER_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "STALE_AUTHORIZED_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "MERCHANT_STATE_DOES_NOT_REGRESS",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "REJECTED_SIGNATURE_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "TAMPERED_CALLBACK_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-07",
+     "assertion": "WEBHOOK_OUTCOME_WITHOUT_CALLBACK",
+     "result": "VERIFIED PASS",
+     "reason": "WEBHOOK_ONLY_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-08",
+     "assertion": "LATE_PAYMENT_POLICY_OUTCOME",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "CALLBACK_THEN_WEBHOOK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "WEBHOOK_THEN_CALLBACK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-10",
+     "assertion": "REDELIVERY_AFTER_CRASH_DELIVERS_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-11",
+     "assertion": "INFLIGHT_DUPLICATE_ADDS_NO_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    }
+   ],
+   "exploration": {
+    "outcome": "NO_FAILURE_FOUND",
+    "stop_reason": "ALL_SEQUENCES_TRIED",
+    "planned": 33,
+    "tried": 33,
+    "states": {
+     "NOT_REALIZED": 2,
+     "PASSED": 31
+    },
+    "counterexample": null,
+    "violation": null,
+    "deliveries": null
+   },
+   "timing": {
+    "to_counterexample_ms": null,
+    "search_ms": 30162
+   }
+  },
+  "courier_process_lock": {
+   "checks": [
+    {
+     "scenario": "SG-01",
+     "assertion": "VALUE_EXACTLY_ONCE_AT_POLICY_THRESHOLD",
+     "result": "VERIFIED PASS",
+     "reason": "EXACT_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-02",
+     "assertion": "DUPLICATE_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "DUPLICATE_DELIVERY_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-03",
+     "assertion": "RETRY_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "MODELED_RETRY_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "OUT_OF_ORDER_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "STALE_AUTHORIZED_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "MERCHANT_STATE_DOES_NOT_REGRESS",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "REJECTED_SIGNATURE_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "TAMPERED_CALLBACK_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-07",
+     "assertion": "WEBHOOK_OUTCOME_WITHOUT_CALLBACK",
+     "result": "VERIFIED PASS",
+     "reason": "WEBHOOK_ONLY_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-08",
+     "assertion": "LATE_PAYMENT_POLICY_OUTCOME",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "CALLBACK_THEN_WEBHOOK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "WEBHOOK_THEN_CALLBACK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-10",
+     "assertion": "REDELIVERY_AFTER_CRASH_DELIVERS_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-11",
+     "assertion": "INFLIGHT_DUPLICATE_ADDS_NO_VALUE",
+     "result": "VERIFIED FAIL",
+     "reason": "SEQUENCE_DELIVERED_VALUE_MULTIPLE_TIMES"
+    }
+   ],
+   "exploration": {
+    "outcome": "COUNTEREXAMPLE_FOUND",
+    "stop_reason": "FIRST_FAILURE",
+    "planned": 33,
+    "tried": 8,
+    "states": {
+     "FAILED": 1,
+     "PASSED": 7
+    },
+    "counterexample": [
+     "INFLIGHT_DUPLICATE"
+    ],
+    "violation": "DUPLICATE_VALUE",
+    "deliveries": 2
+   },
+   "timing": {
+    "to_counterexample_ms": 6303,
+    "search_ms": 6303
+   }
+  },
+  "courier_commit_early": {
+   "checks": [
+    {
+     "scenario": "SG-01",
+     "assertion": "VALUE_EXACTLY_ONCE_AT_POLICY_THRESHOLD",
+     "result": "VERIFIED PASS",
+     "reason": "EXACT_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-02",
+     "assertion": "DUPLICATE_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "DUPLICATE_DELIVERY_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-03",
+     "assertion": "RETRY_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "MODELED_RETRY_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "OUT_OF_ORDER_VALUE_AT_MOST_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "STALE_AUTHORIZED_ADDED_NO_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-04",
+     "assertion": "MERCHANT_STATE_DOES_NOT_REGRESS",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-05",
+     "assertion": "FORGED_WEBHOOK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "REJECTED_SIGNATURE_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_TRUSTED_MUTATION",
+     "result": "UNVERIFIED",
+     "reason": "APPLICABILITY_INDETERMINATE"
+    },
+    {
+     "scenario": "SG-06",
+     "assertion": "TAMPERED_CALLBACK_NO_CUSTOMER_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "TAMPERED_CALLBACK_ADDED_NO_CUSTOMER_TARGET_ENTRY"
+    },
+    {
+     "scenario": "SG-07",
+     "assertion": "WEBHOOK_OUTCOME_WITHOUT_CALLBACK",
+     "result": "VERIFIED PASS",
+     "reason": "WEBHOOK_ONLY_TARGET_ENTERED_ONCE"
+    },
+    {
+     "scenario": "SG-08",
+     "assertion": "LATE_PAYMENT_POLICY_OUTCOME",
+     "result": "NOT APPLICABLE",
+     "reason": "APPLICABILITY_NOT_APPLICABLE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "CALLBACK_THEN_WEBHOOK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-09",
+     "assertion": "WEBHOOK_THEN_CALLBACK_VALUE_ONCE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    },
+    {
+     "scenario": "SG-10",
+     "assertion": "REDELIVERY_AFTER_CRASH_DELIVERS_VALUE_ONCE",
+     "result": "VERIFIED FAIL",
+     "reason": "SEQUENCE_NEVER_DELIVERED_VALUE"
+    },
+    {
+     "scenario": "SG-11",
+     "assertion": "INFLIGHT_DUPLICATE_ADDS_NO_VALUE",
+     "result": "VERIFIED PASS",
+     "reason": "SEQUENCE_DELIVERED_VALUE_ONCE"
+    }
+   ],
+   "exploration": {
+    "outcome": "COUNTEREXAMPLE_FOUND",
+    "stop_reason": "FIRST_FAILURE",
+    "planned": 33,
+    "tried": 7,
+    "states": {
+     "FAILED": 1,
+     "PASSED": 6
+    },
+    "counterexample": [
+     "CRASH_AT_VALUE",
+     "REDELIVER"
+    ],
+    "violation": "LOST_VALUE",
+    "deliveries": 2
+   },
+   "timing": {
+    "to_counterexample_ms": 4051,
+    "search_ms": 4051
+   }
+  }
+ }
+}
