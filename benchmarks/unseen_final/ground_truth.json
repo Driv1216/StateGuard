@@ -1,0 +1,154 @@
+{
+  "gates": {
+    "false_positives_max": 0,
+    "in_scope_detection_min": 0.9,
+    "extra_bugs_over_first_eight_scenarios_min": 2,
+    "shortest_counterexample_rate_min": 1.0,
+    "identical_repeat_runs": 2
+  },
+  "families": {
+    "gym": {
+      "target": "app.memberships.start_membership",
+      "counter": "app.memberships.memberships_for",
+      "webhook": "/webhooks/payments",
+      "callback": "/membership/return"
+    },
+    "groceries": {
+      "target": "app.basket.deliver_basket",
+      "counter": "app.basket.baskets_for",
+      "webhook": "/rzp",
+      "callback": "/paid"
+    },
+    "music": {
+      "target": "app.library.add_album",
+      "counter": "app.library.albums_for",
+      "webhook": "/webhook",
+      "callback": null
+    },
+    "exams": {
+      "target": "app.services.open_exam",
+      "counter": "app.services.sittings_for",
+      "webhook": "/exams/webhook",
+      "callback": "/exams/checkout"
+    }
+  },
+  "cases": [
+    {
+      "case_id": "gym_correct",
+      "family": "gym",
+      "kind": "CORRECT",
+      "note": "Signature checks live in dependencies. Both paths share one claim."
+    },
+    {
+      "case_id": "gym_separate_keys",
+      "family": "gym",
+      "kind": "BUG",
+      "violation": "DUPLICATE",
+      "witness": [
+        "captured",
+        "callback"
+      ],
+      "deliveries": 2,
+      "note": "The webhook claims event IDs and the return page claims payment IDs."
+    },
+    {
+      "case_id": "gym_status_after",
+      "family": "gym",
+      "kind": "BUG",
+      "violation": "DUPLICATE",
+      "witness": [
+        "overlap"
+      ],
+      "deliveries": 2,
+      "note": "The payment is marked only after the membership starts."
+    },
+    {
+      "case_id": "groceries_correct",
+      "family": "groceries",
+      "kind": "CORRECT",
+      "note": "Each order can be claimed for delivery once."
+    },
+    {
+      "case_id": "groceries_authorized_counts",
+      "family": "groceries",
+      "kind": "BUG",
+      "violation": "DUPLICATE",
+      "witness": [
+        "authorized",
+        "captured"
+      ],
+      "deliveries": 2,
+      "note": "An authorized payment also sends a basket."
+    },
+    {
+      "case_id": "groceries_lost_on_retry",
+      "family": "groceries",
+      "kind": "BUG",
+      "violation": "LOST",
+      "witness": [
+        "crash",
+        "redeliver"
+      ],
+      "deliveries": 2,
+      "note": "The claim is committed before the basket is sent."
+    },
+    {
+      "case_id": "music_correct",
+      "family": "music",
+      "kind": "CORRECT",
+      "note": "Event handlers are looked up in a dictionary."
+    },
+    {
+      "case_id": "music_no_claim",
+      "family": "music",
+      "kind": "BUG",
+      "violation": "DUPLICATE",
+      "witness": [
+        "captured",
+        "duplicate"
+      ],
+      "deliveries": 2,
+      "note": "Nothing remembers delivered payments."
+    },
+    {
+      "case_id": "music_cache",
+      "family": "music",
+      "kind": "BUG",
+      "violation": "DUPLICATE",
+      "witness": [
+        "overlap"
+      ],
+      "deliveries": 2,
+      "note": "Delivered payments are remembered in one process's memory."
+    },
+    {
+      "case_id": "exams_correct",
+      "family": "exams",
+      "kind": "CORRECT",
+      "note": "The SDK checks signatures and a service object unlocks once."
+    },
+    {
+      "case_id": "exams_unverified",
+      "family": "exams",
+      "kind": "BUG",
+      "violation": "FORGED",
+      "witness": [
+        "tampered"
+      ],
+      "deliveries": 1,
+      "note": "A failed signature check is printed and ignored."
+    },
+    {
+      "case_id": "exams_insert_late",
+      "family": "exams",
+      "kind": "BUG",
+      "violation": "LOST",
+      "witness": [
+        "crash",
+        "redeliver"
+      ],
+      "deliveries": 2,
+      "note": "The unlock is committed before the exam opens."
+    }
+  ]
+}
