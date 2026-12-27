@@ -19,6 +19,8 @@ dependencies = [
 [project.optional-dependencies]
 managed-fastapi = [
   "fastapi>=0.141.1,<0.142",
+  # FastAPI allows newer versions, but StateGuard only runs on ones it was tested with.
+  "starlette>=1.6,<1.7",
   "uvicorn>=0.52.4,<0.53",
 ]
 
@@ -45,6 +47,10 @@ include = [
 exclude = [
   "/dashboard/node_modules",
   "/dashboard/*.tsbuildinfo",
+  "/dashboard/dist-recorded",
+  "/dashboard/recorded",
+  "/dashboard/test-results",
+  "/dashboard/playwright-report",
 ]
 
 [tool.hatch.build.targets.wheel]
