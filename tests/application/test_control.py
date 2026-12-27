@@ -117,7 +117,7 @@ def test_verify_delegates_to_canonical_step_seven_operation(
     marker = object()
     observed: list[tuple[Path, Path]] = []
 
-    def fake_create_verification_run(repository_root: Path, config_path: Path):
+    def fake_create_verification_run(repository_root: Path, config_path: Path, **_: object):
         observed.append((repository_root, config_path))
         return SimpleNamespace(artifact=marker)
 

@@ -1,0 +1,27 @@
+{
+  "gates": {
+    "false_positives_max": 0,
+    "in_scope_detection_min": 0.9,
+    "extra_bugs_over_first_eight_scenarios_min": 2,
+    "shortest_counterexample_rate_min": 1.0,
+    "identical_repeat_runs": 2
+  },
+  "families": {
+    "bookings": {"target": "app.bookings.reserve_seat", "counter": "app.bookings.seats_for", "webhook": "/payments/webhook", "callback": "/payments/confirm"},
+    "donations": {"target": "app.campaign.credit_campaign", "counter": "app.campaign.credits_for", "webhook": "/razorpay/events", "callback": "/thank-you"},
+    "courier": {"target": "app.dispatch.dispatch_parcel", "counter": "app.dispatch.parcels_for", "webhook": "/api/hooks/razorpay", "callback": "/api/checkout/verify"}
+  },
+  "cases": [
+    {"case_id": "bookings_correct", "family": "bookings", "kind": "CORRECT", "note": "A service class claims and reserves in one transaction."},
+    {"case_id": "bookings_race", "family": "bookings", "kind": "BUG", "violation": "DUPLICATE", "witness": ["overlap"], "deliveries": 2, "note": "The service checks for a seat and then reserves one, outside any transaction."},
+    {"case_id": "bookings_mark_first", "family": "bookings", "kind": "BUG", "violation": "LOST", "witness": ["crash", "redeliver"], "deliveries": 2, "note": "The booking is committed as confirmed before the seat is reserved."},
+
+    {"case_id": "donations_correct", "family": "donations", "kind": "CORRECT", "note": "Both paths share one payment-keyed function."},
+    {"case_id": "donations_no_dedupe", "family": "donations", "kind": "BUG", "violation": "DUPLICATE", "witness": ["captured", "duplicate"], "deliveries": 2, "note": "Nothing remembers which payments were credited."},
+    {"case_id": "donations_two_keys", "family": "donations", "kind": "BUG", "violation": "DUPLICATE", "witness": ["captured", "callback"], "deliveries": 2, "note": "The webhook remembers event IDs and the thank-you page remembers payment IDs."},
+
+    {"case_id": "courier_correct", "family": "courier", "kind": "CORRECT", "note": "A unique constraint in the same transaction rejects repeats."},
+    {"case_id": "courier_process_lock", "family": "courier", "kind": "BUG", "violation": "DUPLICATE", "witness": ["overlap"], "deliveries": 2, "note": "An asyncio lock protects one worker process but not the others."},
+    {"case_id": "courier_commit_early", "family": "courier", "kind": "BUG", "violation": "LOST", "witness": ["crash", "redeliver"], "deliveries": 2, "note": "The unique row is committed before the parcel is dispatched."}
+  ]
+}
