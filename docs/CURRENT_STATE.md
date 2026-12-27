@@ -8,7 +8,7 @@
 
 ## 1. Current objective
 
-**The Buildathon is over and its feature freeze is lifted. StateGuard 2.0 is built on the branch `feat/sequence-explorer` and awaits review. It is not merged, pushed or released.**
+**The Buildathon is over and its feature freeze is lifted. StateGuard 2.0 is merged and pushed to `main`. It is not released: there is no `v0.1.0` tag, public demo or PyPI package yet.**
 
 What it adds:
 - SG-09 (callback and webhook together), SG-10 (redelivery after a crash) and SG-11 (duplicate during fulfilment),
@@ -635,7 +635,7 @@ Razorpay Test Mode grounding and concurrency testing (SG-11) are complete.
 
 ## 6. Immediate next work
 
-1. Review and push the branch. Pushing, tagging `v0.1.0`, GitHub Pages and PyPI each need the owner's go-ahead. Workflows from `stateguard ci init` point at the `v0.1.0` tag, so they work only once it exists.
+1. Release. Tagging `v0.1.0`, GitHub Pages and PyPI each need the owner's go-ahead. Workflows from `stateguard ci init` point at the `v0.1.0` tag, so they work only once it exists.
 2. Read more ordinary FastAPI code. The benchmark's remaining misses are event handlers picked from a dictionary and callback checks inside a dependency.
 3. Test newer Starlette releases. The `managed-fastapi` extra pins the tested 1.6 series.
 
@@ -732,7 +732,8 @@ Mitigation:
 - 26 Vitest tests, TypeScript and both dashboard builds passed; one Playwright test drives explore, live progress, replay and reload with a clean console,
 - clean install from the wheel: `naive_fix` exits 1 with the shortest failing sequence and `hardened` exits 0, using the same commands as `action.yml`. This check found that the `managed-fastapi` extra allowed an untested Starlette, now pinned,
 - the benchmark oracle proves all 46 labels without StateGuard,
-- not verified: the GitHub workflows and the action have not run on GitHub.
+- CI passed on GitHub for `24f16a2`: Python, dashboard, browser, and the action from this checkout, which failed `naive_fix` and passed `hardened` as expected,
+- not verified: the recorded demo's Pages workflow, and the action used from another repository by tag.
 
 ### Production StateGuard before 2.0
 - live production semantic proof: one Gemini `gemini-3.7-flash` attempt succeeded with no provider
