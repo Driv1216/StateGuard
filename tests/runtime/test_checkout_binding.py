@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import Body, Cookie, Depends, FastAPI, Header, Path, Request
+from pydantic import BaseModel
 
 from stateguard.graph.contracts import (
     CheckoutFieldBinding,
@@ -9,6 +12,17 @@ from stateguard.graph.contracts import (
 )
 from stateguard.runtime.contracts import IngressRuntimeBinding
 from stateguard.runtime.routes import _checkout_binding_matches
+
+
+class Confirmation(BaseModel):
+    razorpay_payment_id: str
+    razorpay_order_id: str
+    razorpay_signature: str
+    note: str = ""
+
+
+class DemandingConfirmation(Confirmation):
+    merchant_token: str
 
 
 def _binding(path: str, transport: CheckoutRequestTransport) -> IngressRuntimeBinding:
@@ -154,3 +168,29 @@ def test_live_checkout_binding_accepts_framework_and_optional_inputs() -> None:
         _route(app, "/dependency"),
         _binding("/dependency", CheckoutRequestTransport.QUERY),
     )
+
+
+def test_request_model_matches_only_when_every_required_field_is_sent() -> None:
+    app = FastAPI()
+
+    @app.post("/model")
+    async def model_callback(confirmation: Confirmation) -> None:
+        return None
+
+    @app.post("/demanding")
+    async def demanding_callback(confirmation: DemandingConfirmation) -> None:
+        return None
+
+    @app.post("/embedded")
+    async def embedded_callback(
+        confirmation: Annotated[Confirmation, Body(embed=True)],
+    ) -> None:
+        return None
+
+    matches = {
+        path: _checkout_binding_matches(
+            _route(app, path), _binding(path, CheckoutRequestTransport.JSON)
+        )
+        for path in ("/model", "/demanding", "/embedded")
+    }
+    assert matches == {"/model": True, "/demanding": False, "/embedded": False}

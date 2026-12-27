@@ -8,7 +8,13 @@ from dataclasses import dataclass, replace
 
 from stateguard.contracts.common import MerchantStateCarrierId, SourceLocation, SymbolId
 from stateguard.contracts.identity import merchant_state_carrier_id, structural_anchor
-from stateguard.discovery.contracts import CallSiteRecord, RouteRecord, SourceIndexArtifact
+from stateguard.discovery.contracts import (
+    CallSiteRecord,
+    RouteRecord,
+    SourceIndexArtifact,
+    SymbolKind,
+    SymbolRecord,
+)
 from stateguard.graph.contracts import (
     AcknowledgementExitKind,
     AcknowledgementOutcome,
@@ -702,17 +708,16 @@ def _unresolved_call_diagnostics(
     return tuple(result)
 
 
-def _literal_values(node: ast.AST) -> tuple[str, ...]:
-    values = sorted(
-        {
-            item.value.strip().casefold()
-            for item in ast.walk(node)
-            if isinstance(item, ast.Constant)
-            and isinstance(item.value, str)
-            and item.value.strip().casefold() in PAYMENT_EVENTS
-        }
-    )
-    return tuple(values)
+def _literal_values(node: ast.AST, model: FunctionControlModel) -> tuple[str, ...]:
+    """Payment events named in an expression, directly or through a file-level constant."""
+
+    constants = model.module.string_constants
+    found = {
+        constants[item.id].strip().casefold()
+        for item in ast.walk(node)
+        if isinstance(item, ast.Name) and item.id in constants
+    } | _all_strings(node)
+    return tuple(sorted(found & PAYMENT_EVENTS))
 
 
 def _condition_negated(expression: ast.AST) -> bool | None:
@@ -733,7 +738,7 @@ def _state_condition(
     expression: ast.AST,
     model: FunctionControlModel,
 ) -> tuple[PaymentStateOperator, tuple[str, ...]] | None:
-    states = _literal_values(expression)
+    states = _literal_values(expression, model)
     if not states or ValueOrigin.PAYMENT_EVENT_SELECTOR not in _origin_in_expression(
         expression, model
     ):
@@ -776,7 +781,7 @@ def _recognize_state_gates(model: FunctionControlModel) -> tuple[StateGateFact, 
         elif isinstance(context.node, ast.Match):
             if expression_origin(context.node.subject, model) != ValueOrigin.PAYMENT_EVENT_SELECTOR:
                 continue
-            states = _literal_values(context.node)
+            states = _literal_values(context.node, model)
             if states:
                 result.append(
                     StateGateFact(
@@ -885,13 +890,14 @@ def _awaited_call(value: ast.AST | None) -> ast.Call | None:
 def _manual_payload_keys(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     payload_name: str,
-) -> set[str] | None:
-    """Return bounded direct payload keys, or None for unresolved payload use."""
+) -> tuple[set[str], set[str]] | None:
+    """Return keys that must exist and keys that may, or None for unresolved payload use."""
 
     parents = {
         child: parent for parent in ast.walk(function) for child in ast.iter_child_nodes(parent)
     }
-    observed: set[str] = set()
+    required: set[str] = set()
+    optional: set[str] = set()
     for node in ast.walk(function):
         if not (
             isinstance(node, ast.Name)
@@ -904,7 +910,7 @@ def _manual_payload_keys(
             key = string_key(parent.slice)
             if key is None:
                 return None
-            observed.add(key)
+            required.add(key)
             continue
         if isinstance(parent, ast.Attribute) and parent.value is node and parent.attr == "get":
             call = parents.get(parent)
@@ -915,14 +921,19 @@ def _manual_payload_keys(
                 key_argument.value, str
             ):
                 return None
+            optional.add(key_argument.value.strip().casefold())
             continue
         return None
-    return observed
+    return required, optional
 
 
 def _framework_provided_parameter(argument: ast.arg) -> bool:
     annotation = reference_for(argument.annotation) if argument.annotation is not None else None
-    return annotation is not None and annotation.endswith("Request")
+    return annotation is not None and annotation.rpartition(".")[2] in {
+        "BackgroundTasks",
+        "Request",
+        "Response",
+    }
 
 
 def _unsupported_required_parameter(default: ast.AST | None) -> bool:
@@ -966,7 +977,23 @@ def _parameter_defaults(
         strict=True,
     ):
         defaults[argument.arg] = keyword_default
+    for argument in arguments:
+        if defaults[argument.arg] is None:
+            defaults[argument.arg] = _annotated_marker(argument.annotation)
     return arguments, defaults
+
+
+def _annotated_marker(annotation: ast.AST | None) -> ast.Call | None:
+    """`Annotated[str, Header()]` means the same to FastAPI as `= Header()`."""
+
+    if not isinstance(annotation, ast.Subscript) or not isinstance(annotation.slice, ast.Tuple):
+        return None
+    if (reference_for(annotation.value) or "").rpartition(".")[2] != "Annotated":
+        return None
+    return next(
+        (item for item in annotation.slice.elts[1:] if isinstance(item, ast.Call)),
+        None,
+    )
 
 
 def _has_unsupported_required_parameters(
@@ -983,7 +1010,106 @@ def _has_unsupported_required_parameters(
     )
 
 
-def _checkout_request_binding(model: FunctionControlModel) -> CheckoutRequestBinding | None:
+def _project_symbol(
+    name: str,
+    kinds: set[SymbolKind],
+    model: FunctionControlModel,
+    source_index: SourceIndexArtifact,
+) -> SymbolRecord | None:
+    """Find a top-level project definition by the name this module knows it by."""
+
+    module_id = next(
+        (
+            item.symbol_id
+            for item in source_index.symbols
+            if item.kind == SymbolKind.MODULE and item.source_file_id == model.symbol.source_file_id
+        ),
+        None,
+    )
+    imported = {
+        item.resolved_symbol_id
+        for item in source_index.imports
+        if item.owner_symbol_id == module_id and item.local_name == name
+    }
+    matches = [
+        item
+        for item in source_index.symbols
+        if item.kind in kinds
+        and (
+            item.symbol_id in imported
+            or not imported
+            and item.source_file_id == model.symbol.source_file_id
+            and item.qualified_name.rpartition(".")[2] == name
+        )
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _class_definition(
+    name: str,
+    model: FunctionControlModel,
+    source_index: SourceIndexArtifact,
+    parsed: ParsedProject,
+) -> ast.ClassDef | None:
+    symbol = _project_symbol(name, {SymbolKind.CLASS}, model, source_index)
+    if symbol is None:
+        return None
+    module = parsed.modules_by_path.get(symbol.source_location.path)
+    if module is None:
+        return None
+    return next(
+        (
+            node
+            for node in module.tree.body
+            if isinstance(node, ast.ClassDef)
+            and max(node.lineno, 1) == symbol.source_location.line_start
+        ),
+        None,
+    )
+
+
+def _model_body_binding(
+    arguments: list[ast.arg],
+    defaults: dict[str, ast.AST | None],
+    canonical: tuple[str, ...],
+    model: FunctionControlModel,
+    source_index: SourceIndexArtifact,
+    parsed: ParsedProject,
+) -> CheckoutRequestBinding | None:
+    """Recognize one request-model parameter that declares the three callback fields."""
+
+    for argument in arguments:
+        annotation = reference_for(argument.annotation)
+        if annotation is None or "." in annotation or defaults[argument.arg] is not None:
+            continue
+        definition = _class_definition(annotation, model, source_index, parsed)
+        if definition is None:
+            continue
+        fields = {
+            item.target.id: item.value
+            for item in definition.body
+            if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
+        }
+        if not set(canonical) <= set(fields) or any(fields[name] for name in canonical):
+            continue
+        if any(name not in canonical and value is None for name, value in fields.items()):
+            return None
+        if _has_unsupported_required_parameters(arguments, defaults, {argument.arg}):
+            return None
+        return CheckoutRequestBinding(
+            transport=CheckoutRequestTransport.JSON,
+            fields=tuple(
+                CheckoutFieldBinding(canonical_name=name, request_name=name) for name in canonical
+            ),
+        )
+    return None
+
+
+def _checkout_request_binding(
+    model: FunctionControlModel,
+    source_index: SourceIndexArtifact,
+    parsed: ParsedProject,
+) -> CheckoutRequestBinding | None:
     """Recognize bounded FastAPI callback transports with exact field aliases."""
 
     canonical = (
@@ -1006,7 +1132,10 @@ def _checkout_request_binding(model: FunctionControlModel) -> CheckoutRequestBin
             continue
         payload_name = names[0]
         observed = _manual_payload_keys(model.function, payload_name)
-        if observed is None or observed != set(canonical):
+        if observed is None:
+            continue
+        required, optional = observed
+        if not required <= set(canonical) or not set(canonical) <= required | optional:
             continue
         manual_transports.append(
             CheckoutRequestTransport.JSON
@@ -1026,7 +1155,7 @@ def _checkout_request_binding(model: FunctionControlModel) -> CheckoutRequestBin
         )
 
     if not set(canonical) <= {item.arg for item in arguments}:
-        return None
+        return _model_body_binding(arguments, defaults, canonical, model, source_index, parsed)
     if _has_unsupported_required_parameters(arguments, defaults, set(canonical)):
         return None
 
@@ -1230,6 +1359,45 @@ def _recognize_acknowledgements(model: FunctionControlModel) -> tuple[Acknowledg
     return tuple(result)
 
 
+def _dependency_models(
+    model: FunctionControlModel,
+    source_index: SourceIndexArtifact,
+    parsed: ParsedProject,
+) -> tuple[FunctionControlModel, ...]:
+    """Functions FastAPI runs before the route because a parameter depends on them."""
+
+    result: list[FunctionControlModel] = []
+    pending = [model]
+    seen = {model.symbol.symbol_id}
+    while pending:
+        current = pending.pop()
+        _, defaults = _parameter_defaults(current.function)
+        for default in defaults.values():
+            if not isinstance(default, ast.Call) or not default.args:
+                continue
+            if (reference_for(default.func) or "").rpartition(".")[2] != "Depends":
+                continue
+            name = reference_for(default.args[0])
+            symbol = (
+                _project_symbol(
+                    name,
+                    {SymbolKind.FUNCTION, SymbolKind.ASYNC_FUNCTION},
+                    current,
+                    source_index,
+                )
+                if name is not None and "." not in name
+                else None
+            )
+            if symbol is None or symbol.symbol_id in seen:
+                continue
+            seen.add(symbol.symbol_id)
+            dependency = parsed.functions.get(symbol.symbol_id)
+            if dependency is not None:
+                result.append(dependency)
+                pending.append(dependency)
+    return tuple(result)
+
+
 def analyze_route_concepts(
     route: ReachableRoute,
     source_index: SourceIndexArtifact,
@@ -1245,6 +1413,11 @@ def analyze_route_concepts(
     all_strings: set[str] = set()
     all_origins: set[ValueOrigin] = set()
     diagnostics: list[GraphDiagnosticRecord] = []
+
+    # A dependency can show what the route receives. Its checks are not claimed as gates.
+    for dependency in _dependency_models(route_models[route.owner_symbol_id], source_index, parsed):
+        all_strings.update(_all_strings(dependency.function))
+        all_origins.update(dependency.name_origins.values())
 
     for model in models:
         all_strings.update(_all_strings(model.function))
@@ -1324,7 +1497,11 @@ def analyze_route_concepts(
     checkout_verifier = any(
         item.trust_kind == TrustGateKind.CHECKOUT_SIGNATURE_VERIFICATION for item in trust
     )
-    checkout_binding = _checkout_request_binding(route_models[route.owner_symbol_id])
+    checkout_binding = _checkout_request_binding(
+        route_models[route.owner_symbol_id], source_index, parsed
+    )
+    if checkout_binding is not None:
+        checkout_identifiers.update(CHECKOUT_IDENTIFIERS)
 
     ingress_kind: PaymentIngressKind | None = None
     if route.registration.method == "POST":

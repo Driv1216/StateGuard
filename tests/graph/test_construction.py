@@ -26,6 +26,7 @@ from stateguard.graph.contracts import (
     MerchantStateMutationDetails,
     OrderIdentityOrigin,
     PaymentIngressDetails,
+    PaymentIngressKind,
     TrustGateDetails,
     TrustGateKind,
 )
@@ -352,7 +353,7 @@ def test_checkout_signature_and_server_order_binding_are_separate_facts(
         for node in trust
         if node.details.trust_kind == TrustGateKind.SERVER_ORDER_IDENTITY_BINDING
     ]
-    assert graph.completeness == GraphCompleteness.PARTIAL
+    assert graph.completeness == GraphCompleteness.COMPLETE
     assert signatures == {
         "/checkout/confirmed": OrderIdentityOrigin.SERVER_STATE_CONFIRMED,
         "/checkout/client-order": OrderIdentityOrigin.CLIENT_RETURNED,
@@ -369,7 +370,6 @@ def test_checkout_signature_and_server_order_binding_are_separate_facts(
         GraphDiagnosticReason.CLIENT_ORDER_ID_USED,
         GraphDiagnosticReason.ORDER_IDENTITY_UNKNOWN,
     }
-    assert GraphDiagnosticCode.CALL_PATH_UNRESOLVED in {item.code for item in graph.diagnostics}
 
 
 def test_graph_is_static_confidentiality_safe_and_deterministic(tmp_path: Path) -> None:
@@ -531,3 +531,71 @@ async def inverted(request: Request):
         and edge.branch.disposition == BranchDisposition.MATCHED
     }
     assert captured == {"/variable", "/helper"}
+
+
+def test_common_fastapi_idioms_are_read(tmp_path: Path) -> None:
+    (tmp_path / "schemas.py").write_text(
+        """from pydantic import BaseModel
+
+class Confirmation(BaseModel):
+    razorpay_payment_id: str
+    razorpay_order_id: str
+    razorpay_signature: str
+    note: str = ""
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "service.py").write_text(
+        """class Fulfilment:
+    def deliver(self, payment_id):
+        return payment_id
+
+fulfilment = Fulfilment()
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.py").write_text(
+        """from typing import Annotated
+from fastapi import Depends, FastAPI, Header, Request
+from schemas import Confirmation
+from service import fulfilment
+
+app = FastAPI()
+CAPTURED = "payment.captured"
+
+async def verified(request: Request, x_razorpay_signature: Annotated[str, Header()]):
+    return await request.json()
+
+@app.post("/webhook")
+async def webhook(event: Annotated[dict, Depends(verified)]):
+    if event.get("event") == CAPTURED:
+        fulfilment.deliver(event["id"])
+    return {"ok": True}
+
+@app.post("/confirm")
+def confirm(confirmation: Confirmation):
+    fulfilment.deliver(confirmation.razorpay_payment_id)
+    return {"ok": True}
+""",
+        encoding="utf-8",
+    )
+    index, graph = _construct(tmp_path)
+    ingresses = {
+        node.details.registration.effective_path: node.details
+        for node in graph.nodes
+        if isinstance(node.details, PaymentIngressDetails)
+    }
+    assert ingresses["/webhook"].ingress_kind == PaymentIngressKind.WEBHOOK
+    assert ingresses["/confirm"].ingress_kind == PaymentIngressKind.CHECKOUT_CALLBACK
+    binding = ingresses["/confirm"].checkout_request_binding
+    assert binding is not None and binding.transport == CheckoutRequestTransport.JSON
+    # The dependency's check is not proven, so no trust gate may be claimed.
+    assert not any(isinstance(node.details, TrustGateDetails) for node in graph.nodes)
+
+    names = {item.symbol_id: item.qualified_name for item in index.symbols}
+    delivered_from = {
+        names[item.caller_symbol_id]
+        for item in index.call_sites
+        if names.get(item.callee_symbol_id) == "service.Fulfilment.deliver"
+    }
+    assert delivered_from == {"main.webhook", "main.confirm"}

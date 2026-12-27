@@ -86,6 +86,8 @@ class ModuleControlModel:
     tree: ast.Module
     sdk_bindings: dict[str, SdkBindingState]
     module_state_names: frozenset[str]
+    # Names bound once, at the top of the file, to a literal string.
+    string_constants: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -210,6 +212,30 @@ def _module_properties(
                 for name in _assigned_names(nested):
                     sdk_bindings[name] = SdkBindingState.AMBIGUOUS
     return sdk_bindings, frozenset(module_state)
+
+
+def _string_constants(tree: ast.Module) -> dict[str, str]:
+    writes: dict[str, int] = defaultdict(int)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            writes[node.id] += 1
+        elif isinstance(node, ast.arg):
+            writes[node.arg] += 1
+    result: dict[str, str] = {}
+    for statement in tree.body:
+        targets: list[ast.expr] = []
+        if isinstance(statement, ast.Assign):
+            targets = statement.targets
+        elif isinstance(statement, ast.AnnAssign):
+            targets = [statement.target]
+        else:
+            continue
+        value = statement.value
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            for target in targets:
+                if isinstance(target, ast.Name) and writes[target.id] == 1:
+                    result[target.id] = value.value
+    return result
 
 
 def _statement_shape(node: ast.stmt) -> str:
@@ -425,6 +451,21 @@ def _origin_for_expr(
             return ValueOrigin.RAW_WEBHOOK_BODY
         if reference.endswith(".json"):
             return ValueOrigin.PARSED_WEBHOOK_BODY
+        if reference == "json.loads" and expression.args:
+            source = _origin_for_expr(expression.args[0], origins, module_state_names)
+            if source == ValueOrigin.RAW_WEBHOOK_BODY:
+                return ValueOrigin.PARSED_WEBHOOK_BODY
+        if (
+            isinstance(expression.func, ast.Attribute)
+            and expression.func.attr == "get"
+            and expression.args
+            and isinstance(expression.args[0], ast.Constant)
+        ):
+            # `payload.get("event")` reads the same value as `payload["event"]`.
+            lookup = ast.Subscript(
+                value=expression.func.value, slice=expression.args[0], ctx=ast.Load()
+            )
+            return _origin_for_expr(lookup, origins, module_state_names)
         if reference.endswith(".decode"):
             return _origin_for_expr(
                 expression.func.value if isinstance(expression.func, ast.Attribute) else None,
@@ -543,7 +584,12 @@ def parse_indexed_functions(
             SymbolKind.ASYNC_METHOD,
         }
     }
-    paths = {item.source_location.path for item in symbols.values()}
+    # Request models often live in files without functions, so classes count too.
+    paths = {item.source_location.path for item in symbols.values()} | {
+        item.source_location.path
+        for item in source_index.symbols
+        if symbols and item.kind == SymbolKind.CLASS
+    }
     records_by_path = {item.path: item for item in source_index.indexed_files}
     modules_by_path: dict[str, ModuleControlModel] = {}
     functions: dict[SymbolId, FunctionControlModel] = {}
@@ -581,6 +627,7 @@ def parse_indexed_functions(
             tree=tree,
             sdk_bindings=sdk_bindings,
             module_state_names=module_state,
+            string_constants=_string_constants(tree),
         )
         modules_by_path[path] = module
         ast_functions = [

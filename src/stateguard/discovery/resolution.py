@@ -12,6 +12,7 @@ from stateguard.discovery.contracts import (
     CallSiteRecord,
     ImportBindingRecord,
     ImportKind,
+    SymbolKind,
     SymbolRecord,
 )
 from stateguard.discovery.python_ast import ModuleAnalysis, RawImport, ScopeInfo
@@ -181,7 +182,48 @@ class ResolutionContext:
         module = self.module_for_scope[caller_symbol_id]
         local_qualified = f"{module.module_name}.{reference}"
         local_symbol = self.unique_symbol_by_name.get(local_qualified)
-        return local_symbol.symbol_id if local_symbol is not None else None
+        if local_symbol is not None:
+            return local_symbol.symbol_id
+        method = self._shared_instance_method(caller_symbol_id, canonical)
+        return method.symbol_id if method is not None else None
+
+    def _shared_instance_method(
+        self, caller_symbol_id: SymbolId, canonical: str
+    ) -> SymbolRecord | None:
+        """Resolve `service.method` when a module binds `service = Service()` exactly once."""
+
+        owner, _, method = canonical.rpartition(".")
+        module_name, _, name = owner.rpartition(".")
+        if module_name:
+            module = self.module_by_name.get(module_name)
+        else:
+            module = self.module_for_scope[caller_symbol_id]
+            if any(
+                name in scope.writes
+                for scope in self._scope_chain(caller_symbol_id)
+                if scope.parent_symbol_id is not None
+            ):
+                return None
+        if module is None:
+            return None
+        bindings = [item for item in module.bindings if item.name == name]
+        if len(bindings) != 1 or bindings[0].call_reference is None:
+            return None
+        module_scope = next(
+            item.symbol.symbol_id
+            for item in module.scopes.values()
+            if item.parent_symbol_id is None
+        )
+        constructor = self.canonicalize_reference(module_scope, bindings[0].call_reference)
+        symbol = self.unique_symbol_by_name.get(constructor) or self.unique_symbol_by_name.get(
+            f"{module.module_name}.{constructor}"
+        )
+        if symbol is None or symbol.kind != SymbolKind.CLASS:
+            return None
+        found = self.unique_symbol_by_name.get(f"{symbol.qualified_name}.{method}")
+        if found is None or found.kind not in {SymbolKind.METHOD, SymbolKind.ASYNC_METHOD}:
+            return None
+        return found
 
 
 def resolve_modules(modules: tuple[ModuleAnalysis, ...]) -> ResolutionResult:

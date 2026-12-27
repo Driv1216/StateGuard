@@ -640,25 +640,6 @@ def _construct_route_graph(
     return nodes, edges, diagnostics
 
 
-def _reachable_symbol_ids(
-    source_index: SourceIndexArtifact,
-    roots: set[SymbolId],
-) -> set[SymbolId]:
-    graph: dict[SymbolId, list[SymbolId]] = {}
-    for call in source_index.call_sites:
-        if call.callee_symbol_id is not None:
-            graph.setdefault(call.caller_symbol_id, []).append(call.callee_symbol_id)
-    result = set(roots)
-    pending = list(roots)
-    while pending:
-        current = pending.pop()
-        for callee in graph.get(current, []):
-            if callee not in result:
-                result.add(callee)
-                pending.append(callee)
-    return result
-
-
 def construct_payment_safety_graph(
     repository_root: Path,
     source_index: SourceIndexArtifact,
@@ -692,7 +673,7 @@ def construct_payment_safety_graph(
         parsed = parse_indexed_functions(
             repository_root,
             source_index,
-            _reachable_symbol_ids(source_index, roots | candidate_roots),
+            {item.symbol_id for item in source_index.symbols},
         )
         for route in reachability.routes:
             analysis = analyze_route_concepts(route, source_index, parsed)

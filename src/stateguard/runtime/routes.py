@@ -142,6 +142,18 @@ def _dependency_needs_input(dependant: Any) -> bool:
     )
 
 
+def _single_model_fields(route: Any, body_fields: tuple[Any, ...]) -> dict[str, Any] | None:
+    """Fields of a request model that is the whole JSON body."""
+
+    if len(body_fields) != 1 or getattr(route, "_embed_body_fields", False):
+        return None
+    annotation = getattr(getattr(body_fields[0], "field_info", None), "annotation", None)
+    fields = getattr(annotation, "model_fields", None)
+    if not isinstance(fields, dict):
+        return None
+    return {str(item.validation_alias or item.alias or name): item for name, item in fields.items()}
+
+
 def _checkout_binding_matches(route: Any, binding: IngressRuntimeBinding) -> bool:
     checkout = binding.checkout_request_binding
     if checkout is None:
@@ -153,6 +165,24 @@ def _checkout_binding_matches(route: Any, binding: IngressRuntimeBinding) -> boo
     query_fields = tuple(getattr(dependant, "query_params", ()))
     query = {str(getattr(item, "alias", "")) for item in query_fields}
     body_fields = tuple(getattr(dependant, "body_params", ()))
+    model_fields = _single_model_fields(route, body_fields)
+    if model_fields is not None:
+        return (
+            checkout.transport == CheckoutRequestTransport.JSON
+            and expected <= set(model_fields)
+            and not any(
+                item.is_required() for name, item in model_fields.items() if name not in expected
+            )
+            and not any(_field_is_required(item) for item in query_fields)
+            and not any(
+                _field_is_required(item)
+                for group in ("header_params", "cookie_params", "path_params")
+                for item in getattr(dependant, group, ())
+            )
+            and not any(
+                _dependency_needs_input(item) for item in getattr(dependant, "dependencies", ())
+            )
+        )
     body = {str(getattr(item, "alias", "")) for item in body_fields}
     unsupported_fields = tuple(
         item
