@@ -1,0 +1,49 @@
+{
+  "gates": {
+    "false_positives_max": 0,
+    "in_scope_detection_min": 0.9,
+    "extra_bugs_over_first_eight_scenarios_min": 3,
+    "shortest_counterexample_rate_min": 1.0,
+    "identical_repeat_runs": 2
+  },
+  "families": {
+    "tickets": {"target": "app.domain.issue_ticket", "counter": "app.store.tickets_for", "webhook": "/webhooks/razorpay", "callback": "/checkout/complete"},
+    "courses": {"target": "app.enrolment.unlock_course", "counter": "app.store.access_count", "webhook": "/api/payments/webhook", "callback": "/api/payments/confirm", "callback_format": "query"},
+    "shop": {"target": "app.fulfilment.ship_order", "counter": "app.orders.shipments_for", "webhook": "/v1/shop/payments/webhook", "callback": "/v1/shop/payments/callback"},
+    "credits": {"target": "app.wallet.credit_wallet", "counter": "app.ledger.credits_for", "probe": "app.ledger.credits_for", "webhook": "/hooks/razorpay", "callback": "/wallet/top-up/complete"},
+    "licenses": {"target": "app.keys.generate_license", "counter": "app.keys.licenses_for", "webhook": "/razorpay-webhook", "callback": "/purchase/return", "workers": "SINGLE_WORKER"},
+    "receipts": {"target": "app.store.record_donation", "counter": "app.store.donations_for", "webhook": "/donations/webhook", "callback": null}
+  },
+  "cases": [
+    {"case_id": "tickets_correct", "family": "tickets", "kind": "CORRECT", "note": "Claim and ticket share one transaction."},
+    {"case_id": "tickets_no_dedupe", "family": "tickets", "kind": "BUG", "violation": "DUPLICATE", "witness": ["captured", "duplicate"], "deliveries": 2, "note": "The webhook ignores whether the payment was already claimed."},
+    {"case_id": "tickets_claim_first", "family": "tickets", "kind": "BUG", "violation": "LOST", "witness": ["crash", "redeliver"], "deliveries": 2, "note": "The claim is committed before the ticket exists."},
+    {"case_id": "tickets_race", "family": "tickets", "kind": "BUG", "violation": "DUPLICATE", "witness": ["overlap"], "deliveries": 2, "note": "Checks for a ticket, then issues one, with nothing holding the gap."},
+    {"case_id": "tickets_recovery_double", "family": "tickets", "kind": "BUG", "workers": "SINGLE_WORKER", "violation": "DUPLICATE", "witness": ["crash", "redeliver", "duplicate"], "deliveries": 3, "note": "The crash-recovery path never marks its work as done."},
+
+    {"case_id": "courses_correct", "family": "courses", "kind": "CORRECT", "note": "Both paths share one payment-keyed service function."},
+    {"case_id": "courses_status_page", "family": "courses", "kind": "CORRECT", "note": "The callback only reports status."},
+    {"case_id": "courses_two_keys", "family": "courses", "kind": "BUG", "violation": "DUPLICATE", "witness": ["captured", "callback"], "deliveries": 2, "note": "The webhook dedupes by event ID and the callback by payment ID."},
+    {"case_id": "courses_callback_marks_paid", "family": "courses", "kind": "BUG", "violation": "LOST", "witness": ["callback", "captured"], "deliveries": 2, "note": "The callback records the payment without unlocking anything, so the webhook skips it."},
+    {"case_id": "courses_authorized_unlocks", "family": "courses", "kind": "BUG", "violation": "DUPLICATE", "witness": ["authorized", "captured"], "deliveries": 2, "note": "Authorized and captured events both unlock the course."},
+    {"case_id": "courses_forged_webhook", "family": "courses", "kind": "BUG", "violation": "FORGED", "witness": ["forged"], "deliveries": 1, "note": "A bad signature is logged and then ignored."},
+
+    {"case_id": "shop_correct", "family": "shop", "kind": "CORRECT", "note": "Only the change to paid ships the order."},
+    {"case_id": "shop_status_regression", "family": "shop", "kind": "BUG", "violation": "DUPLICATE", "witness": ["captured", "authorized", "duplicate"], "deliveries": 3, "note": "A late authorized event moves a paid order back, so it can be paid again."},
+    {"case_id": "shop_last_event_only", "family": "shop", "kind": "BUG", "violation": "DUPLICATE", "witness": ["captured", "authorized", "duplicate"], "deliveries": 3, "note": "Only the most recent event ID is remembered."},
+    {"case_id": "shop_tampered_callback", "family": "shop", "kind": "BUG", "violation": "FORGED", "witness": ["tampered"], "deliveries": 1, "note": "The callback trusts the order ID sent by the browser."},
+
+    {"case_id": "credits_correct", "family": "credits", "kind": "CORRECT", "note": "The value function is called every time and ignores repeats itself."},
+    {"case_id": "credits_event_key", "family": "credits", "kind": "BUG", "violation": "DUPLICATE", "witness": ["captured", "callback"], "deliveries": 2, "note": "The webhook and the callback use different idempotency keys."},
+    {"case_id": "credits_half_credit", "family": "credits", "kind": "BUG", "violation": "LOST", "witness": ["crash@app.ledger.add_entry", "redeliver"], "deliveries": 2, "in_scope": false, "note": "The crash falls inside the value function. StateGuard only crashes at its entry."},
+
+    {"case_id": "licenses_correct", "family": "licenses", "kind": "CORRECT", "note": "Check then create, safe because there is exactly one worker."},
+    {"case_id": "licenses_memory_set", "family": "licenses", "kind": "BUG", "workers": "MULTIPLE_WORKERS", "violation": "DUPLICATE", "witness": ["overlap"], "deliveries": 2, "note": "Each worker remembers payments in its own memory."},
+    {"case_id": "licenses_restart_forgets", "family": "licenses", "kind": "BUG", "violation": "DUPLICATE", "witness": ["captured", "restart", "duplicate"], "deliveries": 2, "in_scope": false, "note": "A clean restart empties the memory. StateGuard has no restart step."},
+    {"case_id": "licenses_short_memory", "family": "licenses", "kind": "BUG", "workers": "MULTIPLE_WORKERS", "violation": "DUPLICATE", "witness": ["captured", "wait", "duplicate"], "deliveries": 2, "in_scope": false, "note": "Payments are forgotten after an hour. StateGuard does not move the clock."},
+
+    {"case_id": "receipts_correct", "family": "receipts", "kind": "CORRECT", "note": "A webhook-only merchant that dedupes by event ID."},
+    {"case_id": "receipts_order_paid", "family": "receipts", "kind": "CORRECT", "note": "Listens for order.paid, which StateGuard does not send."},
+    {"case_id": "receipts_email_fails", "family": "receipts", "kind": "BUG", "violation": "DUPLICATE", "witness": ["captured", "duplicate"], "deliveries": 2, "note": "A failing email returns 500 after the donation is saved, so every retry saves another."}
+  ]
+}
