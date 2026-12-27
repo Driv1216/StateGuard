@@ -6,6 +6,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from stateguard.applicability.contracts import ScenarioId
 from stateguard.contracts.common import (
     FindingOccurrenceId,
     Sha256Digest,
@@ -15,6 +16,7 @@ from stateguard.contracts.common import (
     normalize_relative_path,
 )
 from stateguard.evidence.contracts import VerificationRun
+from stateguard.failure_lab.contracts import VerificationResultState
 from stateguard.model_providers.bounds import DEFAULT_STRUCTURED_GENERATION_BOUNDS
 
 _BOUNDS = DEFAULT_STRUCTURED_GENERATION_BOUNDS
@@ -204,6 +206,30 @@ class FindingComparison(RemediationModel):
     outcome: ComparisonOutcome
     current_check_id: VerificationCheckId | None = None
     changed_dimension: str | None = Field(default=None, max_length=128)
+
+
+class CheckChangeKind(StrEnum):
+    NEW_FAILURE = "NEW_FAILURE"
+    STILL_FAILING = "STILL_FAILING"
+    RESOLVED = "RESOLVED"
+    NO_LONGER_PROVEN = "NO_LONGER_PROVEN"
+    OTHER_CHANGE = "OTHER_CHANGE"
+    UNCHANGED = "UNCHANGED"
+
+
+class CheckChange(RemediationModel):
+    check_key: VerificationCheckKey
+    scenario_id: ScenarioId
+    assertion_key: str
+    before: VerificationResultState | None = None
+    after: VerificationResultState | None = None
+    change: CheckChangeKind
+
+
+class RunComparison(RemediationModel):
+    base_run_id: VerificationRunId
+    current_run_id: VerificationRunId
+    changes: tuple[CheckChange, ...] = ()
 
 
 class ReverificationResult(RemediationModel):

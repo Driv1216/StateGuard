@@ -90,8 +90,13 @@ from stateguard.explorer.contracts import ExplorationRun
 from stateguard.graph.contracts import GraphNodeKind, PaymentSafetyGraphArtifact
 from stateguard.grounding.contracts import RazorpayTestGroundingRequest
 from stateguard.model_providers.protocol import ModelProviderError
+from stateguard.remediation.comparison import compare_runs
 from stateguard.remediation.context_builder import RemediationNotEligibleError
-from stateguard.remediation.contracts import RemediationAssistance, ReverificationResult
+from stateguard.remediation.contracts import (
+    RemediationAssistance,
+    ReverificationResult,
+    RunComparison,
+)
 from stateguard.runtime.contracts import RuntimeCapabilityArtifact
 from stateguard.workspace.config import ConfigLoadError, load_config
 from stateguard.workspace.config_edit import (
@@ -665,6 +670,9 @@ class StateGuardControl:
             )
         except Exception as exc:
             _translate_error(exc)
+
+    def compare_runs(self, base_run_id: str, current_run_id: str) -> RunComparison:
+        return compare_runs(self.load_run(base_run_id), self.load_run(current_run_id))
 
     def list_runs(self) -> RunListV1:
         try:

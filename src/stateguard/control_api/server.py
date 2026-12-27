@@ -1,4 +1,4 @@
-"""Single-project synchronous HTTP transport over :class:`StateGuardControl`."""
+"""Single-project HTTP transport over :class:`StateGuardControl`."""
 
 from __future__ import annotations
 
@@ -10,8 +10,9 @@ from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from importlib.resources import files
-from threading import Event
-from typing import cast
+from socketserver import ThreadingMixIn
+from threading import Condition, Event, Lock
+from typing import Any, cast
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -19,6 +20,8 @@ from stateguard import __version__
 from stateguard.application.control import ControlOperationError, StateGuardControl
 from stateguard.contracts.config import AIConfig, RuntimeConfig
 from stateguard.control.contracts import ControlErrorCode, control_error
+from stateguard.jobs.contracts import JobRequest
+from stateguard.jobs.service import JobService
 
 from .contracts import (
     EmptyActionRequest,
@@ -37,6 +40,7 @@ from .security import (
 )
 
 _RUNTIME_ADAPTER: TypeAdapter[RuntimeConfig] = TypeAdapter(RuntimeConfig)
+_JOB_REQUEST_ADAPTER: TypeAdapter[JobRequest] = TypeAdapter(JobRequest)
 _EXACT_ROUTES: dict[str, dict[str, str]] = {
     "/api/v1/health": {"GET": "/api/v1/health"},
     "/api/v1/project": {"GET": "/api/v1/project"},
@@ -52,8 +56,23 @@ _EXACT_ROUTES: dict[str, dict[str, str]] = {
     "/api/v1/config/runtime": {"PUT": "/api/v1/config/runtime"},
     "/api/v1/runs": {"GET": "runs_list", "POST": "runs_create"},
     "/api/v1/runs/latest": {"GET": "/api/v1/runs/latest"},
+    "/api/v1/jobs": {"GET": "jobs_list", "POST": "jobs_create"},
+    "/api/v1/explorations": {"GET": "explorations_list"},
 }
-_DASHBOARD_ROUTES = frozenset({"/", "/graph", "/failure-lab", "/findings", "/setup"})
+_DYNAMIC_ROUTES = (
+    (re.compile(r"/api/v1/jobs/([^/]+)"), "job", "GET"),
+    (re.compile(r"/api/v1/jobs/([^/]+)/cancel"), "job_cancel", "POST"),
+    (re.compile(r"/api/v1/jobs/([^/]+)/events"), "job_events", "GET"),
+    (re.compile(r"/api/v1/explorations/([^/]+)"), "exploration", "GET"),
+    (re.compile(r"/api/v1/explorations/([^/]+)/sources"), "exploration_sources", "GET"),
+    (re.compile(r"/api/v1/runs/([^/]+/compare/[^/]+)"), "run_compare", "GET"),
+)
+# These only read, or act on the job itself, so they may overlap a running job.
+_ALLOWED_DURING_JOB = frozenset({"job_cancel"})
+_EVENT_ID = re.compile(r"(?:0|[1-9][0-9]{0,11})")
+_MAX_CONNECTIONS = 64
+_EVENT_WAIT_SECONDS = 10.0
+_DASHBOARD_ROUTES = frozenset({"/", "/graph", "/failure-lab", "/explorer", "/findings", "/setup"})
 _DASHBOARD_ASSET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _DASHBOARD_CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
@@ -91,6 +110,12 @@ _CONTROL_STATUS: dict[ControlErrorCode, int] = {
     ControlErrorCode.SEMANTIC_ARTIFACT_INVALID: HTTPStatus.CONFLICT,
     ControlErrorCode.REMEDIATION_NOT_ELIGIBLE: HTTPStatus.UNPROCESSABLE_ENTITY,
     ControlErrorCode.MODEL_PROVIDER_FAILED: HTTPStatus.BAD_GATEWAY,
+    ControlErrorCode.EXPLORATION_NOT_READY: HTTPStatus.CONFLICT,
+    ControlErrorCode.INVALID_JOB_ID: HTTPStatus.BAD_REQUEST,
+    ControlErrorCode.JOB_NOT_FOUND: HTTPStatus.NOT_FOUND,
+    ControlErrorCode.JOB_ALREADY_RUNNING: HTTPStatus.CONFLICT,
+    ControlErrorCode.JOB_STORE_UNAVAILABLE: HTTPStatus.SERVICE_UNAVAILABLE,
+    ControlErrorCode.OPERATION_CANCELLED: HTTPStatus.CONFLICT,
     ControlErrorCode.OPERATION_FAILED: HTTPStatus.INTERNAL_SERVER_ERROR,
     ControlErrorCode.INTERNAL_ERROR: HTTPStatus.INTERNAL_SERVER_ERROR,
 }
@@ -116,8 +141,14 @@ def _dynamic_route(path: str) -> tuple[str, str] | None:
     return "run_full", remainder
 
 
-class ControlHTTPServer(HTTPServer):
-    """One listener, project, configuration, facade, and serving thread."""
+class ControlHTTPServer(ThreadingMixIn, HTTPServer):
+    """One listener for one project.
+
+    Requests run in their own threads so progress can stream while work continues.
+    Operations that change something still run one at a time, as they always have.
+    """
+
+    daemon_threads = True
 
     def __init__(
         self,
@@ -135,8 +166,14 @@ class ControlHTTPServer(HTTPServer):
         self.input_timeout_seconds = input_timeout_seconds
         if host == "::1":
             self.address_family = socket.AF_INET6
+        self.jobs = JobService(control)
+        self.operation_lock = Lock()
+        self.stopping = Event()
+        self._connections = 0
+        self._connection_closed = Condition()
         super().__init__((host, port), ControlRequestHandler)
         self.timeout = 0.25
+        self.jobs.recover()
 
     @property
     def listener_port(self) -> int:
@@ -148,8 +185,38 @@ class ControlHTTPServer(HTTPServer):
         return connection, address
 
     def serve_until_stopped(self, stop_event: Event) -> None:
-        while not stop_event.is_set():
-            self.handle_request()
+        try:
+            while not stop_event.is_set():
+                self.handle_request()
+        finally:
+            self.stopping.set()
+            self.jobs.shutdown()
+            with self._connection_closed:
+                self._connection_closed.wait_for(lambda: self._connections == 0)
+
+    def verify_request(self, request: object, client_address: object) -> bool:
+        with self._connection_closed:
+            return self._connections < _MAX_CONNECTIONS
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        with self._connection_closed:
+            self._connections += 1
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._connection_finished()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._connection_finished()
+
+    def _connection_finished(self) -> None:
+        with self._connection_closed:
+            self._connections -= 1
+            self._connection_closed.notify_all()
 
 
 class ControlRequestHandler(BaseHTTPRequestHandler):
@@ -308,6 +375,16 @@ class ControlRequestHandler(BaseHTTPRequestHandler):
                     allow="GET",
                 )
             return "dashboard_asset", asset_name
+        for pattern, name, allowed_method in _DYNAMIC_ROUTES:
+            match = pattern.fullmatch(path)
+            if match is not None:
+                if method != allowed_method:
+                    raise TransportRejection(
+                        HTTPStatus.METHOD_NOT_ALLOWED,
+                        ControlErrorCode.METHOD_NOT_ALLOWED,
+                        allow=allowed_method,
+                    )
+                return name, match.group(1)
         dynamic = _dynamic_route(path)
         if dynamic is None:
             raise TransportRejection(HTTPStatus.NOT_FOUND, ControlErrorCode.ROUTE_NOT_FOUND)
@@ -382,6 +459,7 @@ class ControlRequestHandler(BaseHTTPRequestHandler):
             "runs_create",
             "finding_assistance",
             "finding_reverify",
+            "job_cancel",
         }:
             return EmptyActionRequest.model_validate(payload)
         if route == "/api/v1/semantics/confirm":
@@ -392,6 +470,8 @@ class ControlRequestHandler(BaseHTTPRequestHandler):
             return AIConfig.model_validate(payload)
         if route == "/api/v1/config/runtime":
             return _RUNTIME_ADAPTER.validate_python(payload)
+        if route == "jobs_create":
+            return _JOB_REQUEST_ADAPTER.validate_python(payload)
         raise AssertionError("mutation route has no request contract")
 
     def _dispatch(
@@ -452,7 +532,87 @@ class ControlRequestHandler(BaseHTTPRequestHandler):
                     control.remediation_assistance(run_id, occurrence_id)
                 )
             return HTTPStatus.CREATED, control.reverify_finding(run_id, occurrence_id)
+        if route == "run_compare":
+            assert argument is not None
+            base, _, current = argument.partition("/compare/")
+            return HTTPStatus.OK, control.compare_runs(base, current)
+        if route == "explorations_list":
+            return HTTPStatus.OK, control.list_explorations()
+        if route in {"exploration", "exploration_sources"}:
+            assert argument is not None
+            if route == "exploration":
+                return HTTPStatus.OK, control.load_exploration(argument)
+            return HTTPStatus.OK, control.exploration_sources(argument)
+        jobs = self.control_server.jobs
+        if route == "jobs_list":
+            return HTTPStatus.OK, jobs.recent()
+        if route == "jobs_create":
+            return HTTPStatus.ACCEPTED, jobs.start(cast(JobRequest, request))
+        if route == "job":
+            assert argument is not None
+            return HTTPStatus.OK, jobs.get(argument)
+        if route == "job_cancel":
+            assert argument is not None
+            return HTTPStatus.ACCEPTED, jobs.cancel(argument)
         raise AssertionError("matched route has no dispatcher")
+
+    def _dispatch_mutation(
+        self, route: str, argument: str | None, request: BaseModel
+    ) -> tuple[int, BaseModel]:
+        """Run one change at a time, and none that could disturb a running job."""
+
+        if route in _ALLOWED_DURING_JOB:
+            return self._dispatch(route, argument, request)
+        with self.control_server.operation_lock:
+            self.control_server.jobs.require_idle()
+            return self._dispatch(route, argument, request)
+
+    def _stream_events(self, job_id: str) -> None:
+        """Send a job's events, continuing after ``Last-Event-ID`` when reconnecting."""
+
+        server = self.control_server
+        values = self.headers.get_all("Last-Event-ID", failobj=[])
+        if len(values) > 1 or (values and _EVENT_ID.fullmatch(values[0]) is None):
+            raise TransportRejection(HTTPStatus.BAD_REQUEST, ControlErrorCode.INVALID_REQUEST)
+        last = int(values[0]) if values else 0
+        events, finished = server.jobs.wait_for_events(job_id, last, 0)
+        if finished and not events and values:
+            # 204 is how a server tells EventSource to stop reconnecting.
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            return
+        self.close_connection = True
+        try:
+            self.connection.settimeout(server.input_timeout_seconds)
+            self.send_response(HTTPStatus.OK)
+            for name, value in (
+                ("Content-Type", "text/event-stream; charset=utf-8"),
+                ("Cache-Control", "no-store"),
+                ("X-Content-Type-Options", "nosniff"),
+                ("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"),
+                ("Referrer-Policy", "no-referrer"),
+                ("Cross-Origin-Resource-Policy", "same-origin"),
+                ("Connection", "close"),
+            ):
+                self.send_header(name, value)
+            self.end_headers()
+            while True:
+                for event in events:
+                    last = event.sequence
+                    self.wfile.write(
+                        f"id: {last}\nevent: job\ndata: {event.model_dump_json()}\n\n".encode()
+                    )
+                if finished or server.stopping.is_set():
+                    return
+                if not events:
+                    self.wfile.write(b": waiting\n\n")
+                events, finished = server.jobs.wait_for_events(job_id, last, _EVENT_WAIT_SECONDS)
+        except (ControlOperationError, OSError):
+            # The headers are sent, so the only honest signal left is to end the stream.
+            return
 
     def _handle(self, method: str) -> None:
         try:
@@ -473,7 +633,15 @@ class ControlRequestHandler(BaseHTTPRequestHandler):
             if route in {"dashboard_index", "dashboard_asset"}:
                 self._serve_dashboard(route, argument)
                 return
-            status, response = self._dispatch(route, argument, request)
+            if route == "job_events":
+                assert argument is not None
+                self._stream_events(argument)
+                return
+            status, response = (
+                self._dispatch(route, argument, None)
+                if request is None
+                else self._dispatch_mutation(route, argument, request)
+            )
             self._send_model(status, response)
         except ValidationError:
             self._send_error(
