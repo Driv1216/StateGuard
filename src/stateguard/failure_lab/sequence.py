@@ -127,18 +127,30 @@ def is_valid_sequence(steps: tuple[SequenceStep, ...]) -> bool:
     return all(_allowed_next(steps[:index], step) for index, step in enumerate(steps))
 
 
+def delivery_count(steps: tuple[SequenceStep, ...]) -> int:
+    """How many requests a sequence sends. An in-flight duplicate is one step but two."""
+
+    return len(step_roles(steps))
+
+
 def enumerate_sequences(
-    allowed: frozenset[SequenceStep], max_depth: int
+    allowed: frozenset[SequenceStep], max_deliveries: int
 ) -> Iterator[tuple[SequenceStep, ...]]:
-    """Yield settled sequences shortest first, in one fixed order within each length."""
+    """Yield settled sequences with the fewest deliveries first, always in the same order."""
 
     order = tuple(step for step in SequenceStep if step in allowed)
-    frontier: tuple[tuple[SequenceStep, ...], ...] = ((),)
-    for _ in range(max_depth):
-        frontier = tuple(
-            (*prefix, step) for prefix in frontier for step in order if _allowed_next(prefix, step)
-        )
-        yield from (item for item in frontier if is_settled(item))
+    levels: list[list[tuple[SequenceStep, ...]]] = [[()]]
+    for count in range(1, max_deliveries + 1):
+        level = [
+            (*prefix, step)
+            for step in order
+            if count >= delivery_count((step,))
+            for prefix in levels[count - delivery_count((step,))]
+            if _allowed_next(prefix, step)
+        ]
+        level.sort(key=lambda item: tuple(order.index(step) for step in item))
+        levels.append(level)
+        yield from (item for item in level if is_settled(item))
 
 
 def _suffix(execution_id: ScenarioExecutionId) -> str:

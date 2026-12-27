@@ -542,7 +542,11 @@ def run_sequence(
                 )
             )
             judged.append(SequenceRequestObservation(request.role, summary, fault))
-    if tuple(item.role for item in judged) != tuple(item.role for item in prepared.requests):
+    # Observations are grouped by worker, so the one sent to the second worker comes last.
+    inflight = SequenceRequestRole.INFLIGHT_DELIVERY
+    sent = tuple(item.role for item in prepared.requests)
+    expected = (*(i for i in sent if i != inflight), *(i for i in sent if i == inflight))
+    if tuple(item.role for item in judged) != expected:
         return failed(ScenarioResultReasonCode.AUTHORITY_MISMATCH)
     overlap = runner.overlap if _overlap_is_ordered(workers) else None
     judgement = judge_sequence(

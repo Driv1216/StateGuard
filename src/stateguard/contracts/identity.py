@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from .common import (
     AssertionId,
+    ExplorationRunId,
     FindingKey,
     FindingOccurrenceId,
     FrameworkInstanceId,
@@ -222,6 +223,10 @@ def assertion_id(instance_id: ScenarioInstanceId, assertion_key: str) -> Asserti
 
 def new_scenario_execution_id() -> ScenarioExecutionId:
     return f"sgexec_{uuid.uuid4().hex}"
+
+
+def new_exploration_run_id() -> ExplorationRunId:
+    return f"sgxrun_{uuid.uuid4().hex}"
 
 
 def new_verification_run_id() -> VerificationRunId:

@@ -15,6 +15,7 @@ from stateguard.applicability.contracts import (
 )
 from stateguard.contracts.common import (
     AssertionId,
+    ExplorationRunId,
     GraphEdgeId,
     GraphNodeId,
     ProjectId,
@@ -50,6 +51,12 @@ from stateguard.evidence.contracts import (
     VerificationRun,
     VerificationRunStatus,
     VerificationRunSummary,
+)
+from stateguard.explorer.contracts import (
+    Counterexample,
+    ExplorationOutcome,
+    ExplorationRun,
+    StopReason,
 )
 from stateguard.failure_lab.contracts import (
     EvidenceTier,
@@ -271,6 +278,44 @@ class RunListV1(ControlModel):
     runs: tuple[RunListItemV1, ...] = ()
 
 
+class ExplorationListItemV1(ControlModel):
+    schema_version: Literal[1] = 1
+    run_id: ExplorationRunId
+    created_at: datetime
+    completed_at: datetime
+    outcome: ExplorationOutcome
+    stop_reason: StopReason
+    max_depth: int = Field(ge=1)
+    tried_count: int = Field(ge=0)
+    planned_count: int = Field(ge=1)
+    counterexamples: tuple[Counterexample, ...] = ()
+    webhook_path: str
+
+
+class ExplorationListV1(ControlModel):
+    schema_version: Literal[1] = 1
+    runs: tuple[ExplorationListItemV1, ...] = ()
+
+
+class SourceExcerptV1(ControlModel):
+    """Merchant lines for one replay node. ``lines`` is null once the file has changed."""
+
+    schema_version: Literal[1] = 1
+    graph_node_id: GraphNodeId
+    label: str
+    path: str
+    line_start: int = Field(ge=1)
+    line_end: int = Field(ge=1)
+    first_line: int = Field(ge=1)
+    lines: tuple[str, ...] | None = None
+
+
+class ExplorationSourcesV1(ControlModel):
+    schema_version: Literal[1] = 1
+    run_id: ExplorationRunId
+    excerpts: tuple[SourceExcerptV1, ...] = ()
+
+
 class RunCheckReportV1(ControlModel):
     schema_version: Literal[1] = 1
     check_id: VerificationCheckId
@@ -328,6 +373,12 @@ class ControlErrorCode(StrEnum):
     SEMANTIC_ARTIFACT_INVALID = "SEMANTIC_ARTIFACT_INVALID"
     REMEDIATION_NOT_ELIGIBLE = "REMEDIATION_NOT_ELIGIBLE"
     MODEL_PROVIDER_FAILED = "MODEL_PROVIDER_FAILED"
+    EXPLORATION_NOT_READY = "EXPLORATION_NOT_READY"
+    INVALID_JOB_ID = "INVALID_JOB_ID"
+    JOB_NOT_FOUND = "JOB_NOT_FOUND"
+    JOB_ALREADY_RUNNING = "JOB_ALREADY_RUNNING"
+    JOB_STORE_UNAVAILABLE = "JOB_STORE_UNAVAILABLE"
+    OPERATION_CANCELLED = "OPERATION_CANCELLED"
     OPERATION_FAILED = "OPERATION_FAILED"
     INTERNAL_ERROR = "INTERNAL_ERROR"
 
@@ -366,6 +417,15 @@ _SAFE_ERROR_MESSAGES: dict[ControlErrorCode, str] = {
         "only an exact critical VERIFIED FAIL finding is eligible for assistance"
     ),
     ControlErrorCode.MODEL_PROVIDER_FAILED: "the configured model provider failed safely",
+    ControlErrorCode.EXPLORATION_NOT_READY: (
+        "exploration needs a managed runtime, its test secrets, a confirmed customer-value "
+        "function and a confirmed fulfilment policy"
+    ),
+    ControlErrorCode.INVALID_JOB_ID: "the job ID is invalid",
+    ControlErrorCode.JOB_NOT_FOUND: "the requested job does not exist",
+    ControlErrorCode.JOB_ALREADY_RUNNING: "another StateGuard job is running for this project",
+    ControlErrorCode.JOB_STORE_UNAVAILABLE: "the local StateGuard job store is unavailable",
+    ControlErrorCode.OPERATION_CANCELLED: "the operation was cancelled before it finished",
     ControlErrorCode.OPERATION_FAILED: "the requested StateGuard operation failed",
     ControlErrorCode.INTERNAL_ERROR: "StateGuard encountered an internal control error",
 }
@@ -386,6 +446,21 @@ def run_list_item(run: VerificationRun) -> RunListItemV1:
         run_fingerprint=run.run_fingerprint,
         summary=run.summary,
         finding_count=len(run.findings),
+    )
+
+
+def exploration_list_item(run: ExplorationRun) -> ExplorationListItemV1:
+    return ExplorationListItemV1(
+        run_id=run.run_id,
+        created_at=run.created_at,
+        completed_at=run.completed_at,
+        outcome=run.outcome,
+        stop_reason=run.stop_reason,
+        max_depth=run.max_depth,
+        tried_count=len(run.trials),
+        planned_count=run.planned_count,
+        counterexamples=run.counterexamples,
+        webhook_path=run.target.webhook_path,
     )
 
 

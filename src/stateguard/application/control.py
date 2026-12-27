@@ -14,6 +14,20 @@ from stateguard.application.applicability import (
     inspect_applicability,
 )
 from stateguard.application.effect_probe import InvalidEffectProbeError, confirm_effect_probe
+from stateguard.application.exploration import (
+    DEFAULT_BUDGET_SECONDS,
+    DEFAULT_DEPTH,
+    ExplorationNotReadyError,
+    exploration_source_excerpts,
+    explore_merchant,
+)
+from stateguard.application.progress import (
+    CancelCheck,
+    OperationCancelledError,
+    ProgressSink,
+    ignore_progress,
+    never_cancelled,
+)
 from stateguard.application.remediation import (
     generate_remediation_assistance,
     verify_current_finding,
@@ -44,6 +58,8 @@ from stateguard.control.contracts import (
     ConfigValidationV1,
     ControlErrorCode,
     DiagnosticCountV1,
+    ExplorationListV1,
+    ExplorationSourcesV1,
     GraphEdgeKindCountV1,
     GraphNodeKindCountV1,
     ProjectAnalysisV1,
@@ -61,13 +77,16 @@ from stateguard.control.contracts import (
     SemanticSelectionKind,
     SemanticSelectionOptionV1,
     SemanticSnapshotV1,
+    SourceExcerptV1,
     control_error,
+    exploration_list_item,
     run_list_item,
     run_report,
 )
 from stateguard.discovery.files import ProjectDiscoveryError
 from stateguard.discovery.service import StaleSourceIndexError
 from stateguard.evidence.contracts import VerificationRun
+from stateguard.explorer.contracts import ExplorationRun
 from stateguard.graph.contracts import GraphNodeKind, PaymentSafetyGraphArtifact
 from stateguard.grounding.contracts import RazorpayTestGroundingRequest
 from stateguard.model_providers.protocol import ModelProviderError
@@ -79,6 +98,13 @@ from stateguard.workspace.config_edit import (
     ConcurrentConfigEditError,
     write_ai_configuration,
     write_runtime_configuration,
+)
+from stateguard.workspace.exploration_artifacts import (
+    ExplorationRunArtifactError,
+    ExplorationRunNotFoundError,
+    InvalidExplorationRunIdError,
+    list_exploration_runs,
+    load_exploration_run,
 )
 from stateguard.workspace.run_artifacts import (
     InvalidVerificationRunIdError,
@@ -112,6 +138,16 @@ def _translate_error(exc: Exception) -> Never:
         _raise_control(ControlErrorCode.ANALYSIS_UNAVAILABLE)
     if isinstance(exc, (StaleSourceIndexError, VerificationAuthorityChangedError)):
         _raise_control(ControlErrorCode.AUTHORITY_CHANGED)
+    if isinstance(exc, ExplorationNotReadyError):
+        _raise_control(ControlErrorCode.EXPLORATION_NOT_READY)
+    if isinstance(exc, OperationCancelledError):
+        _raise_control(ControlErrorCode.OPERATION_CANCELLED)
+    if isinstance(exc, InvalidExplorationRunIdError):
+        _raise_control(ControlErrorCode.INVALID_RUN_ID)
+    if isinstance(exc, ExplorationRunNotFoundError):
+        _raise_control(ControlErrorCode.RUN_NOT_FOUND)
+    if isinstance(exc, ExplorationRunArtifactError):
+        _raise_control(ControlErrorCode.RUN_ARTIFACT_INVALID)
     if isinstance(exc, InvalidVerificationRunIdError):
         _raise_control(ControlErrorCode.INVALID_RUN_ID)
     if isinstance(exc, VerificationRunNotFoundError):
@@ -525,20 +561,80 @@ class StateGuardControl:
         self,
         *,
         razorpay_grounding_request: RazorpayTestGroundingRequest | None = None,
+        on_progress: ProgressSink = ignore_progress,
+        cancelled: CancelCheck = never_cancelled,
     ) -> VerificationRun:
         try:
-            if razorpay_grounding_request is None:
-                return create_verification_run(
-                    self._project_root,
-                    self._config_path,
-                ).artifact
             return create_verification_run(
                 self._project_root,
                 self._config_path,
                 razorpay_grounding_request=razorpay_grounding_request,
+                on_progress=on_progress,
+                cancelled=cancelled,
             ).artifact
         except Exception as exc:
             _translate_error(exc)
+
+    def explore(
+        self,
+        *,
+        max_depth: int = DEFAULT_DEPTH,
+        budget_seconds: float = DEFAULT_BUDGET_SECONDS,
+        keep_going: bool = False,
+        webhook_path: str | None = None,
+        on_progress: ProgressSink = ignore_progress,
+        cancelled: CancelCheck = never_cancelled,
+    ) -> ExplorationRun:
+        """Search for the shortest payment history that breaks this merchant."""
+
+        try:
+            return explore_merchant(
+                self._project_root,
+                self._config_path,
+                max_depth=max_depth,
+                budget_seconds=budget_seconds,
+                keep_going=keep_going,
+                webhook_path=webhook_path,
+                on_progress=on_progress,
+                cancelled=cancelled,
+            ).artifact
+        except Exception as exc:
+            _translate_error(exc)
+
+    def list_explorations(self) -> ExplorationListV1:
+        try:
+            runs = list_exploration_runs(self._project_root)
+        except Exception as exc:
+            _translate_error(exc)
+        return ExplorationListV1(runs=tuple(exploration_list_item(item) for item in runs))
+
+    def load_exploration(self, run_id: str) -> ExplorationRun:
+        try:
+            return load_exploration_run(self._project_root, run_id)
+        except Exception as exc:
+            _translate_error(exc)
+
+    def exploration_sources(self, run_id: str) -> ExplorationSourcesV1:
+        run = self.load_exploration(run_id)
+        try:
+            excerpts = exploration_source_excerpts(self._project_root, run)
+        except Exception as exc:
+            _translate_error(exc)
+        return ExplorationSourcesV1(
+            run_id=run.run_id,
+            excerpts=tuple(
+                SourceExcerptV1(
+                    graph_node_id=item.source.graph_node_id,
+                    label=item.source.label,
+                    path=item.source.location.path,
+                    line_start=item.source.location.line_start,
+                    line_end=item.source.location.line_end,
+                    first_line=item.first_line,
+                    lines=item.lines,
+                )
+                for item in excerpts
+            ),
+        )
 
     async def remediation_assistance(
         self,

@@ -20,6 +20,8 @@ from stateguard.application.control import (
     StateGuardControl,
     validate_configuration,
 )
+from stateguard.application.exploration import DEFAULT_BUDGET_SECONDS, DEFAULT_DEPTH
+from stateguard.application.progress import ProgressEventV1, ignore_progress
 from stateguard.ci import evaluate_ci_gate
 from stateguard.contracts.config import (
     AIConfig,
@@ -44,6 +46,7 @@ from stateguard.control.contracts import (
     control_error,
 )
 from stateguard.control_api.server import serve_control_api
+from stateguard.explorer.contracts import MAX_DEPTH, ExplorationOutcome
 from stateguard.grounding.contracts import RazorpayTestGroundingRequest
 
 from .rendering import (
@@ -52,6 +55,8 @@ from .rendering import (
     render_applicability,
     render_ci_gate,
     render_config_validation,
+    render_exploration,
+    render_progress,
     render_project_setup,
     render_run_list,
     render_run_report,
@@ -59,6 +64,12 @@ from .rendering import (
     render_semantics,
     render_verification,
 )
+
+_EXPLORATION_EXIT_CODES = {
+    ExplorationOutcome.NO_FAILURE_FOUND: 0,
+    ExplorationOutcome.COUNTEREXAMPLE_FOUND: 1,
+    ExplorationOutcome.INCOMPLETE: 2,
+}
 
 
 class CliUsageError(ValueError):
@@ -95,6 +106,13 @@ def _add_serve_project_arguments(parser: argparse.ArgumentParser) -> None:
         help=argparse.SUPPRESS,
     )
     parser.add_argument("--config", type=Path, default=Path("stateguard.yaml"))
+
+
+def _positive_seconds(value: str) -> float:
+    seconds = float(value)
+    if not 0 < seconds <= 86400:
+        raise argparse.ArgumentTypeError("must be between 0 and 86400 seconds")
+    return seconds
 
 
 def _serve_port(value: str) -> int:
@@ -285,6 +303,35 @@ def build_parser() -> argparse.ArgumentParser:
         help="Test key secret environment variable name",
     )
 
+    explore = commands.add_parser(
+        "explore", help="search for the shortest payment event sequence that breaks the merchant"
+    )
+    _add_project_arguments(explore)
+    explore.add_argument(
+        "--depth",
+        type=int,
+        choices=range(1, MAX_DEPTH + 1),
+        default=DEFAULT_DEPTH,
+        help="most deliveries in one sequence",
+    )
+    explore.add_argument(
+        "--budget-seconds",
+        type=_positive_seconds,
+        default=DEFAULT_BUDGET_SECONDS,
+        help="stop starting new sequences after this long; the result is then INCOMPLETE",
+    )
+    explore.add_argument(
+        "--keep-going",
+        action="store_true",
+        help="continue after the first failure to find the shortest one of each kind",
+    )
+    explore.add_argument("--webhook-path", help="which webhook to explore if there are several")
+    explore.add_argument(
+        "--ci",
+        action="store_true",
+        help="exit 1 on a counterexample and 2 on an incomplete search",
+    )
+
     serve = commands.add_parser("serve", help="serve the local StateGuard control API")
     _add_serve_project_arguments(serve)
     serve.add_argument("--host", choices=("127.0.0.1", "::1"), default="127.0.0.1")
@@ -431,7 +478,7 @@ def _runtime_configuration(args: argparse.Namespace) -> RuntimeConfig:
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(argv) if argv is not None else sys.argv[1:]
     json_requested = "--json" in arguments
-    ci_requested = bool(arguments[:1] == ["verify"] and "--ci" in arguments)
+    ci_requested = arguments[:1] in (["verify"], ["explore"]) and "--ci" in arguments
     parser = build_parser()
     try:
         args = parser.parse_args(arguments)
@@ -558,6 +605,26 @@ def main(argv: Sequence[str] | None = None) -> int:
                 _write_human(render_verification(verification))
             return 0
 
+        if args.command == "explore":
+
+            def report(event: ProgressEventV1) -> None:
+                line = render_progress(event)
+                if line is not None:
+                    print(line, file=sys.stderr, flush=True)
+
+            exploration = control.explore(
+                max_depth=args.depth,
+                budget_seconds=args.budget_seconds,
+                keep_going=args.keep_going,
+                webhook_path=args.webhook_path,
+                on_progress=ignore_progress if args.json_output else report,
+            )
+            if args.json_output:
+                _write_json(exploration)
+            else:
+                _write_human(render_exploration(exploration))
+            return _EXPLORATION_EXIT_CODES[exploration.outcome] if args.ci else 0
+
         if args.runs_command == "list":
             run_list = control.list_runs()
             if args.json_output:
@@ -583,9 +650,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             _write_json(exc.error, stderr=True)
         else:
             print(f"{exc.error.code.value}: {exc.error.message}", file=sys.stderr)
-        return 3 if args.command == "verify" and args.ci else 2
+        return 3 if getattr(args, "ci", False) else 2
     except Exception:
-        if args.command != "verify" or not args.ci:
+        if not getattr(args, "ci", False):
             raise
         error = control_error(ControlErrorCode.INTERNAL_ERROR)
         if args.json_output:

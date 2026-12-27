@@ -16,6 +16,7 @@ from stateguard.failure_lab.contracts import (
 from stateguard.failure_lab.sequence import (
     SequenceJudgement,
     SequenceRequestObservation,
+    delivery_count,
     enumerate_sequences,
     is_settled,
     is_valid_sequence,
@@ -76,7 +77,10 @@ def test_enumeration_is_shortest_first_repeatable_and_only_settled() -> None:
     everything = tuple(enumerate_sequences(frozenset(SequenceStep), 4))
     assert everything == tuple(enumerate_sequences(frozenset(SequenceStep), 4))
     assert len(set(everything)) == len(everything)
-    assert [len(item) for item in everything] == sorted(len(item) for item in everything)
+    counts = [delivery_count(item) for item in everything]
+    assert counts == sorted(counts)
+    # A plain duplicate is a simpler story than a race between two workers.
+    assert everything.index((S.CAPTURED, S.DUPLICATE)) < everything.index((S.INFLIGHT_DUPLICATE,))
     assert everything[0] == (S.CAPTURED,)
     assert all(is_valid_sequence(item) and is_settled(item) for item in everything)
     assert (S.CALLBACK, S.CAPTURED) in everything

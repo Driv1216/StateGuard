@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from stateguard.applicability.contracts import ScenarioApplicabilityArtifact
+from stateguard.application.progress import ProgressEventV1, ProgressKind
 from stateguard.ci import CIGateResultV1, VerificationResultCountsV1
 from stateguard.control.contracts import (
     ConfigValidationV1,
@@ -15,6 +16,9 @@ from stateguard.control.contracts import (
     SemanticOperationV1,
 )
 from stateguard.evidence.contracts import VerificationRun, VerificationRunSummary
+from stateguard.explorer.contracts import ExplorationRun, TrialState, ViolationKind
+from stateguard.failure_lab.contracts import ScenarioResultReasonCode, SequenceStep
+from stateguard.failure_lab.sequence import delivery_count
 from stateguard.runtime.contracts import RuntimeCapabilityArtifact
 
 
@@ -216,6 +220,68 @@ def render_verification(result: VerificationRun) -> tuple[str, ...]:
         f"findings: {len(result.findings)}",
         f"artifact: .stateguard/runs/{result.run_id}/run.json",
     )
+
+
+_STEP_TEXT = {
+    SequenceStep.CAPTURED: "Razorpay delivers payment.captured",
+    SequenceStep.DUPLICATE: "Razorpay delivers the same event again",
+    SequenceStep.AUTHORIZED: "Razorpay delivers payment.authorized",
+    SequenceStep.CALLBACK: "the customer's browser returns from Checkout",
+    SequenceStep.CRASH_AT_VALUE: "payment.captured arrives and the worker dies as it fulfils",
+    SequenceStep.REDELIVER: "Razorpay redelivers the event to a restarted worker",
+    SequenceStep.INFLIGHT_DUPLICATE: (
+        "payment.captured arrives, and a duplicate reaches a second worker mid-fulfilment"
+    ),
+}
+
+
+def render_progress(event: ProgressEventV1) -> str | None:
+    if event.kind != ProgressKind.SEQUENCE_FINISHED or event.result is None:
+        return None
+    path = " > ".join(item.value for item in event.steps)
+    state = (
+        "NOT REACHED"
+        if event.reason == ScenarioResultReasonCode.VALUE_FAULT_NOT_REACHED
+        else event.result.value
+    )
+    return f"[{event.completed}/{event.total}] {state}  {path}"
+
+
+def render_exploration(result: ExplorationRun) -> tuple[str, ...]:
+    lines = [
+        f"StateGuard exploration: {result.outcome.value}",
+        f"run_id: {result.run_id}",
+        f"webhook: {result.target.webhook_path}",
+        f"callback: {result.target.callback_path or 'none'}",
+        f"customer_value: {result.target.customer_value_name}",
+        f"sequences_tried: {len(result.trials)} of {result.planned_count} "
+        f"(up to {result.max_depth} deliveries)",
+        f"stopped: {result.stop_reason.value}",
+    ]
+    lines.extend(
+        f"excluded: {item.step.value} ({item.reason.value})" for item in result.excluded_steps
+    )
+    lines.extend(f"unexplored_webhook: {item}" for item in result.unexplored_webhook_paths)
+    unreached = sum(item.state == TrialState.NOT_REALIZED for item in result.trials)
+    if unreached:
+        lines.append(f"fault_point_not_reached: {unreached}")
+    unproven = sum(item.state == TrialState.UNVERIFIED for item in result.trials)
+    if unproven:
+        lines.append(f"unverified_sequences: {unproven}")
+    for item in result.counterexamples:
+        outcome = (
+            "the customer paid and received nothing"
+            if item.violation == ViolationKind.LOST_VALUE
+            else f"value was delivered {item.delivered_count} times for one payment"
+        )
+        shortest = "shortest" if item.shortest_proven else "a shorter one may exist"
+        count = delivery_count(item.steps)
+        lines.append(f"counterexample ({count} deliveries, {shortest}): {outcome}")
+        lines.extend(
+            f"  {index}. {_STEP_TEXT[step]}" for index, step in enumerate(item.steps, start=1)
+        )
+    lines.append(f"artifact: .stateguard/explorations/{result.run_id}/run.json")
+    return tuple(lines)
 
 
 def render_run_list(result: RunListV1) -> tuple[str, ...]:

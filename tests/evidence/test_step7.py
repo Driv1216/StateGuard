@@ -722,7 +722,7 @@ def test_authority_drift_aborts_without_completed_run(
         raise ValueError("verification authority changed before run completion")
 
     monkeypatch.setattr(
-        "stateguard.application.verification._validate_unchanged_authority",
+        "stateguard.application.verification.validate_unchanged_authority",
         reject_drift,
     )
     with pytest.raises(ValueError, match="authority changed"):

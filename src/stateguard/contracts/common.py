@@ -32,6 +32,7 @@ ScenarioInstanceId = Annotated[str, StringConstraints(pattern=r"^sgscenario_[0-9
 AssertionId = Annotated[str, StringConstraints(pattern=r"^sgassert_[0-9a-f]{32}$")]
 ScenarioExecutionId = Annotated[str, StringConstraints(pattern=r"^sgexec_[0-9a-f]{32}$")]
 VerificationRunId = Annotated[str, StringConstraints(pattern=r"^sgvrun_[0-9a-f]{32}$")]
+ExplorationRunId = Annotated[str, StringConstraints(pattern=r"^sgxrun_[0-9a-f]{32}$")]
 VerificationCheckId = Annotated[str, StringConstraints(pattern=r"^sgcheck_[0-9a-f]{32}$")]
 VerificationCheckKey = Annotated[str, StringConstraints(pattern=r"^sgcheckkey_[0-9a-f]{32}$")]
 FindingOccurrenceId = Annotated[str, StringConstraints(pattern=r"^sgfinding_[0-9a-f]{32}$")]

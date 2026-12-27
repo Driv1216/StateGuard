@@ -18,6 +18,15 @@ from stateguard.application.failure_lab import (
     execute_sg07,
     execute_sg08,
 )
+from stateguard.application.progress import (
+    CancelCheck,
+    OperationCancelledError,
+    ProgressEventV1,
+    ProgressKind,
+    ProgressSink,
+    ignore_progress,
+    never_cancelled,
+)
 from stateguard.application.sequence import execute_sequence_scenario, remeasure_with_effect_probe
 from stateguard.contracts.common import Sha256Digest
 from stateguard.contracts.config import StateGuardConfig
@@ -140,7 +149,7 @@ def _execute_instance(
     )
 
 
-def _validate_unchanged_authority(
+def validate_unchanged_authority(
     initial_config: StateGuardConfig,
     initial: ApplicabilityUseCaseResult,
     final_config: StateGuardConfig,
@@ -175,8 +184,13 @@ def create_verification_run(
     *,
     created_at: datetime | None = None,
     razorpay_grounding_request: RazorpayTestGroundingRequest | None = None,
+    on_progress: ProgressSink = ignore_progress,
+    cancelled: CancelCheck = never_cancelled,
 ) -> VerificationRunUseCaseResult:
-    """Execute all current Failure Lab assertions and publish one immutable run."""
+    """Execute all current Failure Lab assertions and publish one immutable run.
+
+    A cancelled run raises and publishes nothing, because a partial run has no verdict.
+    """
 
     started = created_at or datetime.now(UTC)
     run_id = new_verification_run_id()
@@ -210,9 +224,22 @@ def create_verification_run(
             run_id,
             acquired_at=max(datetime.now(UTC), started),
         )
+    total = sum(len(scenario.instances) for scenario in scenarios)
+    completed_instances = 0
+    on_progress(ProgressEventV1(kind=ProgressKind.STARTED, completed=0, total=total))
     for scenario in scenarios:
         for instance in sorted(scenario.instances, key=lambda item: item.instance_id):
-            results.extend(
+            if cancelled():
+                raise OperationCancelledError("verification was cancelled")
+            on_progress(
+                ProgressEventV1(
+                    kind=ProgressKind.SCENARIO_STARTED,
+                    completed=completed_instances,
+                    total=total,
+                    scenario_id=scenario.scenario_id,
+                )
+            )
+            instance_results = tuple(
                 remeasure_with_effect_probe(repository_root, config_path, initial, result)
                 for result in _execute_instance(
                     repository_root,
@@ -230,6 +257,22 @@ def create_verification_run(
                     ),
                 )
             )
+            results.extend(instance_results)
+            completed_instances += 1
+            assertion_keys = {item.assertion_id: item.key for item in instance.assertions}
+            for item in instance_results:
+                on_progress(
+                    ProgressEventV1(
+                        kind=ProgressKind.CHECK_FINISHED,
+                        completed=completed_instances,
+                        total=total,
+                        scenario_id=scenario.scenario_id,
+                        assertion_key=assertion_keys.get(item.assertion_id),
+                        result=item.result,
+                        reason=item.reason,
+                    )
+                )
+    on_progress(ProgressEventV1(kind=ProgressKind.PUBLISHING, completed=total, total=total))
 
     completed = max(
         datetime.now(UTC),
@@ -238,7 +281,7 @@ def create_verification_run(
     )
     final_config = load_config(config_path)
     final = analyze_applicability(repository_root, config_path, generated_at=completed)
-    _validate_unchanged_authority(
+    validate_unchanged_authority(
         initial_config,
         initial,
         final_config,
