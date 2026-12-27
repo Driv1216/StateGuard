@@ -8,7 +8,7 @@ import pytest
 
 from stateguard.contracts.common import ProvenanceKind
 from stateguard.contracts.config import StateGuardConfig
-from stateguard.contracts.identity import new_project_id
+from stateguard.contracts.identity import new_project_id, sha256_digest
 from stateguard.discovery.service import (
     StaleSourceIndexError,
     discover_and_index_project,
@@ -16,6 +16,7 @@ from stateguard.discovery.service import (
 from stateguard.graph.contracts import (
     AcknowledgementBoundaryDetails,
     AcknowledgementOutcome,
+    BranchDisposition,
     CheckoutRequestTransport,
     GraphCompleteness,
     GraphDiagnosticCode,
@@ -28,7 +29,13 @@ from stateguard.graph.contracts import (
     TrustGateDetails,
     TrustGateKind,
 )
+from stateguard.graph.semantic_projection import project_customer_value
 from stateguard.graph.service import construct_payment_safety_graph
+from stateguard.semantics.contracts import (
+    CustomerValueResolution,
+    ResolutionBasis,
+    ResolutionState,
+)
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "merchant_repos"
 NOW = datetime(2026, 8, 24, tzinfo=UTC)
@@ -245,7 +252,8 @@ async def uncontrolled_callback(
     assert bindings["/required-header"] is None
     assert bindings["/required-cookie"] is None
     assert bindings["/required-path/{merchant_id}"] is None
-    assert bindings["/required-dependency"] is None
+    # The live route decides whether a dependency needs request input.
+    assert bindings["/required-dependency"].transport == CheckoutRequestTransport.QUERY
     assert bindings["/optional-unrelated"].transport == CheckoutRequestTransport.QUERY
     for path in (
         "/json",
@@ -432,3 +440,94 @@ def test_unselected_app_produces_partial_empty_graph(tmp_path: Path) -> None:
     assert GraphDiagnosticReason.INSUFFICIENT_CONVERGING_EVIDENCE in {
         item.reason for item in graph.diagnostics
     }
+
+
+def test_ordinary_webhook_shapes_reach_the_value_function(tmp_path: Path) -> None:
+    """Signature helpers, early returns and same-file calls are how merchants write this."""
+
+    (tmp_path / "main.py").write_text(
+        """import hashlib
+import hmac
+from fastapi import FastAPI, HTTPException, Request
+
+app = FastAPI()
+
+def deliver(payment_id):
+    return payment_id
+
+def deliver_once(payment_id):
+    deliver(payment_id)
+
+def is_authentic(body, signature):
+    return hmac.compare_digest(hmac.new(b"s", body, hashlib.sha256).hexdigest(), signature)
+
+@app.post("/variable")
+async def variable(request: Request):
+    raw = await request.body()
+    received = request.headers["x-razorpay-signature"]
+    expected = hmac.new(b"s", raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, received):
+        raise HTTPException(status_code=400)
+    data = await request.json()
+    if data["event"] != "payment.captured":
+        return {"ignored": True}
+    deliver_once(data["id"])
+    return {"ok": True}
+
+@app.post("/helper")
+async def helper(request: Request):
+    raw = await request.body()
+    if not is_authentic(raw, request.headers["x-razorpay-signature"]):
+        raise HTTPException(status_code=400)
+    data = await request.json()
+    if data["event"] == "payment.captured":
+        deliver_once(data["id"])
+    return {"ok": True}
+
+@app.post("/inverted")
+async def inverted(request: Request):
+    raw = await request.body()
+    if not is_authentic(raw, request.headers["x-razorpay-signature"]):
+        raise HTTPException(status_code=400)
+    data = await request.json()
+    if data["event"] != "payment.captured":
+        deliver_once(data["id"])
+    return {"ok": True}
+""",
+        encoding="utf-8",
+    )
+    index, graph = _construct(tmp_path)
+    deliver = next(
+        item.symbol_id for item in index.symbols if item.qualified_name == "main.deliver"
+    )
+    graph = project_customer_value(
+        graph,
+        index,
+        CustomerValueResolution(
+            state=ResolutionState.UNIQUE,
+            basis=ResolutionBasis.HUMAN_CONFIRMED,
+            selected_symbol_id=deliver,
+        ),
+        sha256_digest(b"confirmation"),
+        repository_root=tmp_path,
+    )
+    paths = _registration_paths(graph)
+    nodes = {item.node_id: item for item in graph.nodes}
+    assert set(paths.values()) == {"/variable", "/helper", "/inverted"}
+
+    trusted = {
+        paths[node.details.route_registration_id]
+        for node in graph.nodes
+        if isinstance(node.details, TrustGateDetails)
+    }
+    # A helper marks the route as a webhook but is not claimed as a proven check.
+    assert trusted == {"/variable"}
+
+    captured = {
+        paths[nodes[edge.source_node_id].details.route_registration_id]
+        for edge in graph.edges
+        if edge.kind == GraphEdgeKind.BRANCHES_TO
+        and nodes[edge.target_node_id].kind == GraphNodeKind.CUSTOMER_VALUE_ACTION
+        and edge.branch.disposition == BranchDisposition.MATCHED
+    }
+    assert captured == {"/variable", "/helper"}

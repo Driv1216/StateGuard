@@ -37,13 +37,17 @@ from .contracts import (
 from .control_flow import (
     ParsedProject,
     StatementContext,
-    branch_controls,
     context_dominates,
     parse_indexed_functions,
     source_location,
 )
 from .reachability import compose_effective_routes
-from .recognizers import AcknowledgementFact, StateGateFact, analyze_route_concepts
+from .recognizers import (
+    AcknowledgementFact,
+    StateGateFact,
+    analyze_route_concepts,
+    state_branch,
+)
 
 
 def _semantic_call_edge_discriminator(
@@ -285,7 +289,7 @@ def _controlled_path_context(
         context = _call_context(parsed, call_site)
         if context is None:
             return None
-        branch = branch_controls(fact.context, context)
+        branch = state_branch(fact, context)
         if branch is not None:
             return context, branch.disposition
     return None

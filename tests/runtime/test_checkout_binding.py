@@ -40,8 +40,11 @@ def _route(app: FastAPI, path: str):
 def test_live_checkout_binding_rejects_unsupplied_required_inputs() -> None:
     app = FastAPI()
 
-    def merchant_dependency() -> str:
-        return "merchant-token"
+    def merchant_dependency(merchant_token: str = Header(...)) -> str:
+        return merchant_token
+
+    def nested_dependency(value: str = Depends(merchant_dependency)) -> str:
+        return value
 
     @app.post("/header")
     async def header_callback(
@@ -79,6 +82,15 @@ def test_live_checkout_binding_rejects_unsupplied_required_inputs() -> None:
     ) -> None:
         return None
 
+    @app.post("/nested-dependency")
+    async def nested_dependency_callback(
+        razorpay_payment_id: str,
+        razorpay_order_id: str,
+        razorpay_signature: str,
+        merchant_token: str = Depends(nested_dependency),
+    ) -> None:
+        return None
+
     @app.post("/body-extra")
     async def body_extra_callback(
         razorpay_payment_id: str = Body(...),
@@ -93,6 +105,7 @@ def test_live_checkout_binding_rejects_unsupplied_required_inputs() -> None:
         ("/cookie", CheckoutRequestTransport.QUERY),
         ("/path/{merchant_id}", CheckoutRequestTransport.QUERY),
         ("/dependency", CheckoutRequestTransport.QUERY),
+        ("/nested-dependency", CheckoutRequestTransport.QUERY),
         ("/body-extra", CheckoutRequestTransport.JSON),
     )
     for path, transport in cases:
@@ -101,6 +114,18 @@ def test_live_checkout_binding_rejects_unsupplied_required_inputs() -> None:
 
 def test_live_checkout_binding_accepts_framework_and_optional_inputs() -> None:
     app = FastAPI()
+
+    def server_order() -> str:
+        return "order"
+
+    @app.post("/dependency")
+    async def dependency_callback(
+        razorpay_payment_id: str,
+        razorpay_order_id: str,
+        razorpay_signature: str,
+        expected_order: str = Depends(server_order),
+    ) -> None:
+        return None
 
     @app.post("/manual-json")
     async def manual_json_callback(request: Request) -> None:
@@ -124,4 +149,8 @@ def test_live_checkout_binding_accepts_framework_and_optional_inputs() -> None:
     assert _checkout_binding_matches(
         _route(app, "/optional"),
         _binding("/optional", CheckoutRequestTransport.QUERY),
+    )
+    assert _checkout_binding_matches(
+        _route(app, "/dependency"),
+        _binding("/dependency", CheckoutRequestTransport.QUERY),
     )

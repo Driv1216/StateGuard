@@ -28,6 +28,15 @@ from .planning import RuntimeTargetPlan
 
 
 @dataclass(frozen=True)
+class _LiveRoute:
+    """One served path. `view` has the effective path; `route` is the object that runs."""
+
+    view: Any
+    route: Any
+    included: bool
+
+
+@dataclass(frozen=True)
 class RouteAttachment:
     binding: IngressRuntimeBinding
     attached: bool
@@ -52,35 +61,58 @@ def _endpoint_code(route: Any) -> CodeType | None:
     return code if isinstance(code, CodeType) else None
 
 
+def _live_routes(app: Any) -> tuple[_LiveRoute, ...]:
+    """List served routes in match order, including those behind included routers.
+
+    Newer FastAPI versions keep an included router as one nested entry and rebuild its
+    routes per request. Older versions copy the routes into the application.
+    """
+
+    routes = tuple(getattr(app, "routes", ()))
+    try:
+        from fastapi.routing import iter_route_contexts
+    except ImportError:
+        return tuple(_LiveRoute(view=item, route=item, included=False) for item in routes)
+    result: list[_LiveRoute] = []
+    for item in routes:
+        for context in iter_route_contexts([item]):
+            original = context.original_route
+            result.append(_LiveRoute(view=context, route=original, included=original is not item))
+    return tuple(result)
+
+
 def _route_candidates(
-    app: Any,
+    live_routes: tuple[_LiveRoute, ...],
     binding: IngressRuntimeBinding,
     descriptor: TraceCodeDescriptor,
     repository_root: Path,
-) -> list[Any]:
-    result: list[Any] = []
-    for route in getattr(app, "routes", ()):
-        methods = {str(item).upper() for item in (getattr(route, "methods", None) or ())}
-        if getattr(route, "path", None) != binding.effective_path or binding.method not in methods:
+) -> list[_LiveRoute]:
+    result: list[_LiveRoute] = []
+    for live in live_routes:
+        if not _serves(live, binding):
             continue
-        code = _endpoint_code(route)
+        code = _endpoint_code(live.route)
         if code is not None and descriptor_matches_code(descriptor, code, repository_root):
-            result.append(route)
+            result.append(live)
     return result
 
 
+def _serves(live: _LiveRoute, binding: IngressRuntimeBinding) -> bool:
+    methods = {str(item).upper() for item in (getattr(live.view, "methods", None) or ())}
+    return getattr(live.view, "path", None) == binding.effective_path and binding.method in methods
+
+
 def _route_is_shadowed(
-    app: Any,
-    route: Any,
+    live_routes: tuple[_LiveRoute, ...],
+    selected: _LiveRoute,
     binding: IngressRuntimeBinding,
 ) -> bool:
     """Use runtime route order to detect an earlier identical method/path registration."""
 
-    for candidate in getattr(app, "routes", ()):
-        if candidate is route:
+    for candidate in live_routes:
+        if candidate is selected:
             return False
-        methods = {str(item).upper() for item in (getattr(candidate, "methods", None) or ())}
-        if getattr(candidate, "path", None) == binding.effective_path and binding.method in methods:
+        if _serves(candidate, binding):
             return True
     return False
 
@@ -97,6 +129,17 @@ def _field_is_required(field: Any) -> bool:
         except (TypeError, ValueError):
             return True
     return True
+
+
+def _dependency_needs_input(dependant: Any) -> bool:
+    """A dependency the framework can satisfy alone does not change the request."""
+
+    groups = ("path_params", "query_params", "header_params", "cookie_params", "body_params")
+    if any(_field_is_required(item) for group in groups for item in getattr(dependant, group, ())):
+        return True
+    return any(
+        _dependency_needs_input(item) for item in tuple(getattr(dependant, "dependencies", ()))
+    )
 
 
 def _checkout_binding_matches(route: Any, binding: IngressRuntimeBinding) -> bool:
@@ -118,7 +161,7 @@ def _checkout_binding_matches(route: Any, binding: IngressRuntimeBinding) -> boo
     )
     if any(_field_is_required(item) for item in unsupported_fields):
         return False
-    if tuple(getattr(dependant, "dependencies", ())):
+    if any(_dependency_needs_input(item) for item in getattr(dependant, "dependencies", ())):
         return False
     uncontrolled_required = {
         str(getattr(item, "alias", ""))
@@ -168,6 +211,7 @@ def attach_exact_routes(
             acknowledgement_target.ingress.ingress_node_id, []
         ).append(acknowledgement_target)
 
+    live_routes = _live_routes(app)
     attachments: list[RouteAttachment] = []
     claimed_routes: set[int] = set()
     for binding in plan.ingresses:
@@ -186,7 +230,7 @@ def attach_exact_routes(
                 )
             )
             continue
-        candidates = _route_candidates(app, binding, descriptor, repository_root)
+        candidates = _route_candidates(live_routes, binding, descriptor, repository_root)
         if not candidates:
             attachments.append(
                 RouteAttachment(
@@ -196,7 +240,10 @@ def attach_exact_routes(
                 )
             )
             continue
-        if len(candidates) != 1 or id(candidates[0]) in claimed_routes:
+        # A router included twice serves two paths with one route object, so its requests
+        # could not be told apart.
+        served_paths = sum(item.route is candidates[0].route for item in live_routes)
+        if len(candidates) != 1 or served_paths != 1 or id(candidates[0].route) in claimed_routes:
             attachments.append(
                 RouteAttachment(
                     binding=binding,
@@ -205,8 +252,9 @@ def attach_exact_routes(
                 )
             )
             continue
-        route = candidates[0]
-        if _route_is_shadowed(app, route, binding):
+        selected = candidates[0]
+        route = selected.route
+        if _route_is_shadowed(live_routes, selected, binding):
             attachments.append(
                 RouteAttachment(
                     binding=binding,
@@ -215,7 +263,7 @@ def attach_exact_routes(
                 )
             )
             continue
-        if not _checkout_binding_matches(route, binding):
+        if not _checkout_binding_matches(selected.view, binding):
             attachments.append(
                 RouteAttachment(
                     binding=binding,
@@ -226,7 +274,9 @@ def attach_exact_routes(
             continue
         controls = controls_by_ingress.get(binding.ingress_node_id, [])
         normal_control = controls[0] if len(controls) == 1 else None
-        route_app = getattr(route, "app", None)
+        # An included route builds its handler per request, so only `handle` is stable.
+        attribute = "handle" if selected.included else "app"
+        route_app = getattr(route, attribute, None)
         if not callable(route_app):
             attachments.append(
                 RouteAttachment(
@@ -236,7 +286,7 @@ def attach_exact_routes(
                 )
             )
             continue
-        route.app = ExactRouteASGIWrapper(
+        wrapper = ExactRouteASGIWrapper(
             route_app,
             session_id=session_id,
             ingress=binding,
@@ -244,6 +294,7 @@ def attach_exact_routes(
             acknowledgements=tuple(acknowledgements_by_ingress.get(binding.ingress_node_id, ())),
             collector=collector,
         )
+        setattr(route, attribute, wrapper)
         claimed_routes.add(id(route))
         attachments.append(
             RouteAttachment(

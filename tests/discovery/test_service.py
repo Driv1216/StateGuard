@@ -142,6 +142,21 @@ def test_duplicate_names_remain_unresolved_but_self_method_resolves(tmp_path: Pa
     assert any(item.callee_reference == "<dynamic-call>" for item in index.call_sites)
 
 
+def test_calls_between_functions_in_one_file_resolve(tmp_path: Path) -> None:
+    (tmp_path / "main.py").write_text(
+        "def grant(item):\n    return item\n\n\n"
+        "def deliver(item):\n    return grant(item)\n\n\n"
+        "def replaced(item):\n    return item\n\n\n"
+        "replaced = print\n\n\n"
+        "def uncertain(item):\n    return replaced(item)\n",
+        encoding="utf-8",
+    )
+    index = discover_and_index_project(tmp_path, _config(), generated_at=NOW).source_index
+    names = {item.symbol_id: item.qualified_name for item in index.symbols}
+    calls = {item.callee_reference: names.get(item.callee_symbol_id) for item in index.call_sites}
+    assert calls == {"grant": "main.grant", "replaced": None}
+
+
 def test_syntax_error_is_partial_when_other_source_is_usable(tmp_path: Path) -> None:
     repository = _copy_fixture(tmp_path, "partial_repo")
     (repository / "broken.txt").rename(repository / "broken.py")

@@ -550,7 +550,10 @@ class _Extractor:
                         location=location,
                     )
                 )
-        self.scopes[module_symbol_id].writes.update(names)
+        if value is not None:
+            # A definition is not a rebinding. Counting it as one would make every
+            # call to a function in the same file unresolvable.
+            self.scopes[module_symbol_id].writes.update(names)
 
     def _record_route(self, decorator: ast.expr, owner_symbol_id: SymbolId) -> None:
         if not isinstance(decorator, ast.Call):

@@ -495,6 +495,10 @@ def _infer_origins(
             origins[argument.arg] = ValueOrigin.CLIENT_RETURNED_ORDER_ID
         elif normalized == "razorpay_signature":
             origins[argument.arg] = ValueOrigin.CHECKOUT_SIGNATURE
+        elif normalized == "x_razorpay_signature":
+            origins[argument.arg] = ValueOrigin.WEBHOOK_SIGNATURE
+        elif normalized == "x_razorpay_event_id":
+            origins[argument.arg] = ValueOrigin.WEBHOOK_EVENT_ID
 
     for _ in range(4):
         changed = False

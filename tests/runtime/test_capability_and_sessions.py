@@ -595,6 +595,44 @@ def test_same_session_concurrent_routes_keep_shared_customer_identity(
         validate_observation_transcript(opened.artifact, substituted)
 
 
+@pytest.mark.parametrize("included_twice", [False, True])
+def test_included_router_is_observed_only_when_its_path_is_unique(
+    tmp_path: Path, included_twice: bool
+) -> None:
+    repository, config = _shared_customer_runtime_repository(tmp_path, second_path="/webhook-b")
+    source = (repository / "main.py").read_text(encoding="utf-8")
+    source = source.replace("import FastAPI, Request", "import APIRouter, FastAPI, Request")
+    source = source.replace(
+        "app = FastAPI()", 'app = FastAPI()\npayments = APIRouter(prefix="/pay")'
+    )
+    source = source.replace("@app.post", "@payments.post")
+    source += (
+        '\nouter = APIRouter(prefix="/v1")\nouter.include_router(payments)\n'
+        "app.include_router(outer)\n"
+    )
+    if included_twice:
+        source += 'app.include_router(outer, prefix="/copy")\n'
+    (repository / "main.py").write_text(source, encoding="utf-8")
+    _confirm_shared_customer(repository, config)
+
+    artifact = assess_runtime_capability(repository, config, generated_at=NOW).artifact
+    observed = {
+        item.target.ingress.effective_path: (
+            item.lifecycle.state,
+            item.lifecycle.reasons,
+        )
+        for item in artifact.customer_values
+    }
+    if included_twice:
+        assert set(observed) == {
+            f"{prefix}/v1/pay/webhook-{name}" for prefix in ("", "/copy") for name in "ab"
+        }
+        assert {item[0] for item in observed.values()} == {RuntimeCapabilityState.UNAVAILABLE}
+        return
+    assert set(observed) == {"/v1/pay/webhook-a", "/v1/pay/webhook-b"}
+    assert {item[0] for item in observed.values()} == {RuntimeCapabilityState.COMPLETE}
+
+
 def test_shadowed_runtime_route_is_not_independently_addressable(tmp_path: Path) -> None:
     repository, config = _shared_customer_runtime_repository(
         tmp_path,

@@ -40,7 +40,6 @@ from stateguard.graph.contracts import (
 )
 from stateguard.graph.control_flow import (
     StatementContext,
-    branch_controls,
     context_dominates,
     parse_indexed_functions,
 )
@@ -53,6 +52,7 @@ from stateguard.graph.recognizers import (
     StateGateFact,
     TrustFact,
     analyze_route_concepts,
+    state_branch,
     unselected_route_candidate_diagnostics,
 )
 
@@ -555,7 +555,7 @@ def _construct_route_graph(
             target_context = _fact_context(branch_target_fact)
             if target_context is None:
                 continue
-            branch = branch_controls(state_fact.context, target_context)
+            branch = state_branch(state_fact, target_context)
             if branch is None:
                 continue
             details = GraphBranchDetails(

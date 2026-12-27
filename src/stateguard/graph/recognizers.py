@@ -12,6 +12,7 @@ from stateguard.discovery.contracts import CallSiteRecord, RouteRecord, SourceIn
 from stateguard.graph.contracts import (
     AcknowledgementExitKind,
     AcknowledgementOutcome,
+    BranchDisposition,
     CheckoutFieldBinding,
     CheckoutRequestBinding,
     CheckoutRequestTransport,
@@ -29,12 +30,14 @@ from stateguard.graph.contracts import (
     WebhookBodyOrigin,
 )
 from stateguard.graph.control_flow import (
+    BranchContext,
     FunctionControlModel,
     ParsedProject,
     SdkBindingState,
     StatementContext,
     ValueOrigin,
     block_terminates,
+    branch_controls,
     context_dominates,
     exception_failure_allows_continuation,
     exception_propagates_from_function,
@@ -77,6 +80,36 @@ class StateGateFact:
     context: StatementContext
     operator: PaymentStateOperator
     states: tuple[str, ...]
+    # True when the test holds for payments outside `states`, None when that is unclear.
+    negated: bool | None = False
+
+
+def state_branch(fact: StateGateFact, target: StatementContext) -> BranchContext | None:
+    """How a payment-state test controls a statement.
+
+    MATCHED always means that the payment is in one of the tested states. The body of
+    `!=` is therefore NOT_MATCHED, and the code after an early return is MATCHED.
+    """
+
+    if fact.negated is None:
+        return None
+    branch = branch_controls(fact.context, target)
+    if not fact.negated:
+        return branch
+    if branch is not None:
+        flipped = {
+            BranchDisposition.MATCHED: BranchDisposition.NOT_MATCHED,
+            BranchDisposition.NOT_MATCHED: BranchDisposition.MATCHED,
+        }
+        return replace(branch, disposition=flipped.get(branch.disposition, branch.disposition))
+    gate = fact.context.node
+    if (
+        isinstance(gate, ast.If)
+        and block_terminates(gate.body)
+        and context_dominates(fact.context, target)
+    ):
+        return BranchContext(fact.context.anchor, BranchDisposition.MATCHED)
+    return None
 
 
 @dataclass(frozen=True)
@@ -359,8 +392,28 @@ def _checkout_origins(
     return observed, order
 
 
-def _hmac_message(expression: ast.AST) -> ast.AST | None:
-    candidate = expression
+def _assigned_once(expression: ast.AST, model: FunctionControlModel) -> ast.AST:
+    """Follow a local name to its value when the function assigns it exactly once."""
+
+    if not isinstance(expression, ast.Name):
+        return expression
+    values = [
+        node.value
+        for node in ast.walk(model.function)
+        if isinstance(node, ast.Assign)
+        and any(isinstance(item, ast.Name) and item.id == expression.id for item in node.targets)
+    ]
+    writes = sum(
+        isinstance(node, ast.Name)
+        and node.id == expression.id
+        and isinstance(node.ctx, (ast.Store, ast.Del))
+        for node in ast.walk(model.function)
+    )
+    return values[0] if len(values) == 1 and writes == 1 else expression
+
+
+def _hmac_message(expression: ast.AST, model: FunctionControlModel) -> ast.AST | None:
+    candidate = _assigned_once(expression, model)
     if isinstance(candidate, ast.Call) and isinstance(candidate.func, ast.Attribute):
         if candidate.func.attr == "hexdigest":
             candidate = candidate.func.value
@@ -395,8 +448,8 @@ def _direct_hmac_fact(
         return None
     if len(compare_call.args) != 2:
         return None
-    first_message = _hmac_message(compare_call.args[0])
-    second_message = _hmac_message(compare_call.args[1])
+    first_message = _hmac_message(compare_call.args[0], model)
+    second_message = _hmac_message(compare_call.args[1], model)
     message = first_message or second_message
     signature_expr = compare_call.args[1] if first_message is not None else compare_call.args[0]
     if message is None:
@@ -404,6 +457,7 @@ def _direct_hmac_fact(
     failure_block = context.node.body if negated else context.node.orelse
     if not block_terminates(failure_block):
         return None
+    message = _assigned_once(message, model)
     origins = _origin_in_expression(message, model)
     signature_origins = _origin_in_expression(signature_expr, model)
     if ValueOrigin.WEBHOOK_SIGNATURE in signature_origins:
@@ -661,6 +715,20 @@ def _literal_values(node: ast.AST) -> tuple[str, ...]:
     return tuple(values)
 
 
+def _condition_negated(expression: ast.AST) -> bool | None:
+    if isinstance(expression, ast.UnaryOp) and isinstance(expression.op, ast.Not):
+        inner = _condition_negated(expression.operand)
+        return None if inner is None else not inner
+    if isinstance(expression, ast.Compare):
+        return isinstance(expression.ops[0], (ast.NotEq, ast.NotIn))
+    if isinstance(expression, ast.BoolOp):
+        has_negation = any(
+            isinstance(item, (ast.NotEq, ast.NotIn, ast.Not)) for item in ast.walk(expression)
+        )
+        return None if has_negation else False
+    return False
+
+
 def _state_condition(
     expression: ast.AST,
     model: FunctionControlModel,
@@ -702,6 +770,7 @@ def _recognize_state_gates(model: FunctionControlModel) -> tuple[StateGateFact, 
                         context=context,
                         operator=operator,
                         states=states,
+                        negated=_condition_negated(context.node.test),
                     )
                 )
         elif isinstance(context.node, ast.Match):
@@ -741,7 +810,6 @@ def _recognize_mutations(
     state_gates: tuple[StateGateFact, ...],
     trust: tuple[TrustFact, ...],
 ) -> tuple[MutationFact, ...]:
-    gate_anchors = {item.context.anchor for item in state_gates}
     result: list[MutationFact] = []
     for context in model.statements:
         targets: list[ast.expr] = []
@@ -766,7 +834,7 @@ def _recognize_mutations(
             in {"authorized", "captured"}
             else None
         )
-        controlled = any(item.gate_anchor in gate_anchors for item in context.ancestors)
+        controlled = any(state_branch(gate, context) is not None for gate in state_gates)
         trust_controlled = any(
             item.symbol_id == model.symbol.symbol_id
             and item.trust_kind
@@ -864,7 +932,10 @@ def _unsupported_required_parameter(default: ast.AST | None) -> bool:
         return False
     reference = reference_for(default.func) or ""
     marker = reference.rpartition(".")[2]
-    if marker in {"Depends", "Security", "Path"}:
+    if marker == "Depends":
+        # Whether a dependency needs request input is checked on the live route.
+        return False
+    if marker in {"Security", "Path"}:
         return True
     if marker not in {"Body", "Cookie", "Form", "Header", "Query"}:
         return False
@@ -1234,6 +1305,9 @@ def analyze_route_concepts(
     )
     if "x-razorpay-signature" in all_strings and has_webhook_verifier:
         evidence.append("WEBHOOK_SIGNATURE_PIPELINE")
+    if "x-razorpay-signature" in all_strings or ValueOrigin.WEBHOOK_SIGNATURE in all_origins:
+        # Reading the header marks a webhook, whether or not its check was understood.
+        evidence.append("WEBHOOK_SIGNATURE_HEADER")
     if "x-razorpay-event-id" in all_strings or ValueOrigin.WEBHOOK_EVENT_ID in all_origins:
         evidence.append("WEBHOOK_EVENT_ID")
     if states:
@@ -1254,11 +1328,8 @@ def analyze_route_concepts(
 
     ingress_kind: PaymentIngressKind | None = None
     if route.registration.method == "POST":
-        webhook_families = set(evidence)
-        if len(webhook_families) >= 2 and webhook_families & {
-            "WEBHOOK_SIGNATURE_PIPELINE",
-            "WEBHOOK_EVENT_ID",
-        }:
+        # A verified signature already implies the header, so it is not a second signal.
+        if len(set(evidence) - {"WEBHOOK_SIGNATURE_PIPELINE"}) >= 2:
             ingress_kind = PaymentIngressKind.WEBHOOK
         elif checkout_identifiers == CHECKOUT_IDENTIFIERS or (
             checkout_verifier
