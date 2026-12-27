@@ -470,11 +470,17 @@ def test_verify_ci_json_uses_role_sensitive_gate_and_calls_verifier_once(
 
     monkeypatch.setattr("stateguard.cli.main.StateGuardControl.verify", verify)
 
-    assert main(["verify", str(repository), "--ci", "--json"]) == 1
+    summary = tmp_path / "summary.md"
+    summary.write_text("earlier step\n", encoding="utf-8")
+    arguments = ["verify", str(repository), "--ci", "--json", "--summary-file", str(summary)]
+    assert main(arguments) == 1
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
     assert captured.err == ""
     assert calls == 1
+    written = summary.read_text(encoding="utf-8")
+    assert written.startswith("earlier step\n## StateGuard: proven failure\n")
+    assert "1 passed, 1 failed, 0 not proven, 0 not applicable." in written
     assert payload["schema_version"] == 1
     assert payload["status"] == "VERIFIED_FAILURE"
     assert payload["proven_failure_count"] == 1
@@ -594,3 +600,16 @@ def test_malformed_ci_uses_exit_three_without_changing_non_ci_parser_errors(
     assert human_ci_error.out == ""
     assert "INVALID_REQUEST" in human_ci_error.err
     assert secret not in human_ci_error.err
+
+
+def test_ci_init_writes_the_workflow_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository, _ = _repository(tmp_path)
+    (tmp_path / ".git").mkdir()
+    workflow = tmp_path / ".github" / "workflows" / "stateguard.yml"
+    assert main(["ci", "init", str(repository)]) == 0
+    assert capsys.readouterr().out == f"created: {workflow}\n"
+    assert 'project: "merchant"' in workflow.read_text(encoding="utf-8")
+    assert main(["ci", "init", str(repository)]) == 2
+    assert "nothing changed" in capsys.readouterr().err

@@ -111,16 +111,35 @@ def _pairs(applicability: ScenarioApplicabilityArtifact) -> tuple[_Pair, ...]:
     return tuple(_Pair(unique[key], callbacks.get(key)) for key in sorted(unique))
 
 
+def _callback_exclusion(
+    applicability: ScenarioApplicabilityArtifact, webhook: NormalControlInstance
+) -> ExclusionReason:
+    """Tell a merchant without a usable callback from one that could not be read."""
+
+    unresolved = any(
+        instance.state == ApplicabilityState.INDETERMINATE
+        and instance.normal_control_id in {None, webhook.control_id}
+        for scenario in applicability.scenarios
+        if scenario.scenario_id == ScenarioId.SG_09
+        for instance in scenario.instances
+    )
+    if unresolved:
+        return ExclusionReason.CHECKOUT_CALLBACK_UNRESOLVED
+    return ExclusionReason.NO_CHECKOUT_CALLBACK
+
+
 def _allowed_steps(
-    applicability: ScenarioApplicabilityArtifact, has_callback: bool
+    applicability: ScenarioApplicabilityArtifact, pair: _Pair
 ) -> tuple[frozenset[SequenceStep], tuple[ExcludedStep, ...]]:
     allowed = {SequenceStep.CAPTURED, SequenceStep.DUPLICATE, SequenceStep.AUTHORIZED}
     excluded: list[ExcludedStep] = []
-    if has_callback:
+    if pair.callback is not None:
         allowed.add(SequenceStep.CALLBACK)
     else:
         excluded.append(
-            ExcludedStep(step=SequenceStep.CALLBACK, reason=ExclusionReason.NO_CHECKOUT_CALLBACK)
+            ExcludedStep(
+                step=SequenceStep.CALLBACK, reason=_callback_exclusion(applicability, pair.webhook)
+            )
         )
     recovery = applicability.policy.crash_recovery
     recovery_policy = recovery.confirmed_policy if recovery and recovery.evidence_current else None
@@ -296,7 +315,7 @@ def explore_merchant(
     )
     if not isinstance(context, SequenceContext):
         raise ExplorationNotReadyError(context.value)
-    allowed, excluded = _allowed_steps(applicability, pair.callback is not None)
+    allowed, excluded = _allowed_steps(applicability, pair)
     planned = plan_sequences(allowed, max_depth)
     deadline = time.monotonic() + budget_seconds
     on_progress(ProgressEventV1(kind=ProgressKind.STARTED, completed=0, total=len(planned)))

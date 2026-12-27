@@ -1,0 +1,59 @@
+name: StateGuard
+description: Test a Razorpay backend against duplicated, reordered, forged and interrupted payments
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  project:
+    description: Folder that holds stateguard.yaml
+    default: "."
+  requirements:
+    description: Requirements file with your app's own packages. StateGuard runs your app in the same environment.
+    default: ""
+  explore-depth:
+    description: Also search for the shortest failing sequence, up to this many deliveries (1 to 6). Leave empty to skip.
+    default: ""
+  explore-budget-seconds:
+    description: Most time to spend starting new sequences. An unfinished search does not pass.
+    default: "180"
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: false
+
+    - name: Install StateGuard
+      shell: bash
+      env:
+        REQUIREMENTS: ${{ inputs.requirements }}
+      run: |
+        environment="$RUNNER_TEMP/stateguard"
+        uv venv --quiet --python 3.11 "$environment"
+        packages=("${GITHUB_ACTION_PATH}[managed-fastapi]")
+        if [ -n "$REQUIREMENTS" ]; then packages+=(-r "$REQUIREMENTS"); fi
+        uv pip install --quiet --python "$environment/bin/python" "${packages[@]}"
+
+    - name: Verify
+      id: verify
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+      run: |
+        "$RUNNER_TEMP/stateguard/bin/stateguard" verify --ci \
+          --summary-file "$GITHUB_STEP_SUMMARY" -- "$PROJECT"
+
+    - name: Explore
+      # A failed verification is worth explaining, so the search still runs after one.
+      if: ${{ !cancelled() && inputs.explore-depth != '' && steps.verify.outcome != 'skipped' }}
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+        DEPTH: ${{ inputs.explore-depth }}
+        BUDGET: ${{ inputs.explore-budget-seconds }}
+      run: |
+        "$RUNNER_TEMP/stateguard/bin/stateguard" explore --ci \
+          --depth "$DEPTH" --budget-seconds "$BUDGET" \
+          --summary-file "$GITHUB_STEP_SUMMARY" -- "$PROJECT"

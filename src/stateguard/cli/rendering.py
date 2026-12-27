@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from stateguard.applicability.contracts import ScenarioApplicabilityArtifact
 from stateguard.application.progress import ProgressEventV1, ProgressKind
-from stateguard.ci import CIGateResultV1, VerificationResultCountsV1
+from stateguard.ci import CIGateReason, CIGateResultV1, VerificationResultCountsV1
 from stateguard.control.contracts import (
     ConfigValidationV1,
     ProjectAnalysisV1,
@@ -16,7 +16,13 @@ from stateguard.control.contracts import (
     SemanticOperationV1,
 )
 from stateguard.evidence.contracts import VerificationRun, VerificationRunSummary
-from stateguard.explorer.contracts import ExplorationRun, TrialState, ViolationKind
+from stateguard.explorer.contracts import (
+    Counterexample,
+    ExplorationOutcome,
+    ExplorationRun,
+    TrialState,
+    ViolationKind,
+)
 from stateguard.failure_lab.contracts import ScenarioResultReasonCode, SequenceStep
 from stateguard.failure_lab.sequence import delivery_count
 from stateguard.runtime.contracts import RuntimeCapabilityArtifact
@@ -247,6 +253,25 @@ def render_progress(event: ProgressEventV1) -> str | None:
     return f"[{event.completed}/{event.total}] {state}  {path}"
 
 
+def _violation_text(item: Counterexample) -> str:
+    if item.violation == ViolationKind.LOST_VALUE:
+        return "the customer paid and received nothing"
+    return f"value was delivered {item.delivered_count} times for one payment"
+
+
+_GATE_HEADLINES = {
+    CIGateReason.REQUIRED_CHECKS_PASSED: "required checks passed",
+    CIGateReason.PROVEN_FAILURE: "proven failure",
+    CIGateReason.REQUIRED_CHECKS_NOT_PROVEN: "required checks not proven",
+    CIGateReason.NO_APPLICABLE_REQUIRED_CHECKS: "nothing to verify",
+}
+_EXPLORATION_HEADLINES = {
+    ExplorationOutcome.COUNTEREXAMPLE_FOUND: "failure found",
+    ExplorationOutcome.NO_FAILURE_FOUND: "no failure found",
+    ExplorationOutcome.INCOMPLETE: "incomplete, not a pass",
+}
+
+
 def render_exploration(result: ExplorationRun) -> tuple[str, ...]:
     lines = [
         f"StateGuard exploration: {result.outcome.value}",
@@ -269,11 +294,7 @@ def render_exploration(result: ExplorationRun) -> tuple[str, ...]:
     if unproven:
         lines.append(f"unverified_sequences: {unproven}")
     for item in result.counterexamples:
-        outcome = (
-            "the customer paid and received nothing"
-            if item.violation == ViolationKind.LOST_VALUE
-            else f"value was delivered {item.delivered_count} times for one payment"
-        )
+        outcome = _violation_text(item)
         shortest = "shortest" if item.shortest_proven else "a shorter one may exist"
         count = delivery_count(item.steps)
         lines.append(f"counterexample ({count} deliveries, {shortest}): {outcome}")
@@ -282,6 +303,52 @@ def render_exploration(result: ExplorationRun) -> tuple[str, ...]:
         )
     lines.append(f"artifact: .stateguard/explorations/{result.run_id}/run.json")
     return tuple(lines)
+
+
+def summarize_ci_gate(result: CIGateResultV1) -> str:
+    """Markdown for a pull request summary."""
+
+    counts = result.all_check_counts
+    lines = [
+        f"## StateGuard: {_GATE_HEADLINES[result.reason]}",
+        "",
+        f"{counts.verified_pass} passed, {counts.verified_fail} failed, "
+        f"{counts.unverified + counts.needs_input + counts.static_warning} not proven, "
+        f"{counts.not_applicable} not applicable.",
+    ]
+    if result.blocking_checks:
+        lines += ["", "| Scenario | Check | Result | Reason |", "|---|---|---|---|"]
+        lines += [
+            f"| {item.scenario_id.value} | {_words(item.assertion_key)} "
+            f"| {item.result.value} | {_words(item.reason.value)} |"
+            for item in result.blocking_checks
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def summarize_exploration(result: ExplorationRun) -> str:
+    """Markdown for a pull request summary."""
+
+    lines = [
+        f"## Sequence search: {_EXPLORATION_HEADLINES[result.outcome]}",
+        "",
+        f"Tried {len(result.trials)} of {result.planned_count} sequences, "
+        f"up to {result.max_depth} deliveries each.",
+    ]
+    for item in result.counterexamples:
+        lines += ["", f"**{_violation_text(item)[0].upper()}{_violation_text(item)[1:]}:**", ""]
+        lines += [f"{index}. {_STEP_TEXT[step]}" for index, step in enumerate(item.steps, start=1)]
+    if result.excluded_steps:
+        lines += ["", "Not covered:", ""]
+        lines += [
+            f"- {_words(item.step.value)}: {_words(item.reason.value)}"
+            for item in result.excluded_steps
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def _words(identifier: str) -> str:
+    return identifier.replace("_", " ").lower()
 
 
 def render_run_list(result: RunListV1) -> tuple[str, ...]:

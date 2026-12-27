@@ -115,6 +115,37 @@ def test_undeclared_faults_are_left_out_and_named(
     assert not {S.CRASH_AT_VALUE, S.REDELIVER, S.INFLIGHT_DUPLICATE} & set(run.allowed_steps)
 
 
+def test_an_unreadable_callback_is_not_reported_as_a_missing_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def hide_callback_fields(repository: Path) -> None:
+        main_file = repository / "app" / "main.py"
+        replace_in(
+            main_file,
+            "async def checkout_complete(request: Request) -> dict[str, bool | str]:\n"
+            "    payload = await request.json()\n",
+            "async def checkout_complete(\n"
+            "    payload: dict = Depends(callback_fields),\n"
+            ") -> dict[str, bool | str]:\n",
+        )
+        replace_in(
+            main_file,
+            '@app.post("/checkout/complete")',
+            "async def callback_fields(request: Request) -> dict:\n"
+            "    return await request.json()\n\n\n"
+            '@app.post("/checkout/complete")',
+        )
+        replace_in(main_file, "from fastapi import ", "from fastapi import Depends, ")
+
+    repository, config = ticketing_merchant(
+        tmp_path, monkeypatch, "naive_fix", edit=hide_callback_fields
+    )
+    run = explore_merchant(repository, config, max_depth=1).artifact
+    assert [(item.step, item.reason) for item in run.excluded_steps] == [
+        (S.CALLBACK, ExclusionReason.CHECKOUT_CALLBACK_UNRESOLVED)
+    ]
+
+
 def test_exploration_refuses_missing_setup_and_mid_run_edits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -142,8 +173,12 @@ def test_cli_exit_codes_separate_failure_clean_and_incomplete(
     project = str(repository)
     assert main(["explore", project, "--depth", "1", "--ci"]) == 0
     assert "NO_FAILURE_FOUND" in capsys.readouterr().out
-    assert main(["explore", project, "--depth", "2", "--ci"]) == 1
+    summary = tmp_path / "summary.md"
+    arguments = ["explore", project, "--depth", "2", "--ci", "--summary-file", str(summary)]
+    assert main(arguments) == 1
     assert "the customer's browser returns from Checkout" in capsys.readouterr().out
+    assert "## Sequence search: failure found" in summary.read_text(encoding="utf-8")
+    assert "2. the customer's browser returns from Checkout" in summary.read_text(encoding="utf-8")
     assert main(["explore", project, "--budget-seconds", "0.001", "--ci", "--json"]) == 2
     assert json.loads(capsys.readouterr().out)["outcome"] == "INCOMPLETE"
     assert main(["explore", project, "--depth", "2"]) == 0

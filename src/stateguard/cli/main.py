@@ -23,6 +23,7 @@ from stateguard.application.control import (
 from stateguard.application.exploration import DEFAULT_BUDGET_SECONDS, DEFAULT_DEPTH
 from stateguard.application.progress import ProgressEventV1, ignore_progress
 from stateguard.ci import evaluate_ci_gate
+from stateguard.ci.workflow import WORKFLOW, write_workflow
 from stateguard.contracts.config import (
     AIConfig,
     BringYourOwnRuntimeConfig,
@@ -63,6 +64,8 @@ from .rendering import (
     render_runtime,
     render_semantics,
     render_verification,
+    summarize_ci_gate,
+    summarize_exploration,
 )
 
 _EXPLORATION_EXIT_CODES = {
@@ -106,6 +109,24 @@ def _add_serve_project_arguments(parser: argparse.ArgumentParser) -> None:
         help=argparse.SUPPRESS,
     )
     parser.add_argument("--config", type=Path, default=Path("stateguard.yaml"))
+
+
+def _add_summary_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--summary-file",
+        type=Path,
+        help="append a Markdown summary to this file, such as $GITHUB_STEP_SUMMARY (needs --ci)",
+    )
+
+
+def _append_summary(args: argparse.Namespace, text: str) -> None:
+    if args.summary_file is None:
+        return
+    try:
+        with args.summary_file.open("a", encoding="utf-8") as handle:
+            handle.write(text + "\n")
+    except OSError as exc:
+        raise ControlOperationError(ControlErrorCode.OPERATION_FAILED) from exc
 
 
 def _positive_seconds(value: str) -> float:
@@ -285,6 +306,7 @@ def build_parser() -> argparse.ArgumentParser:
     verify = commands.add_parser("verify", help="create one canonical verification run")
     _add_project_arguments(verify)
     verify.add_argument("--ci", action="store_true", help="apply release-gate exit semantics")
+    _add_summary_argument(verify)
     verify.add_argument(
         "--razorpay-test-payment-id-env",
         type=_environment_name,
@@ -331,6 +353,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="exit 1 on a counterexample and 2 on an incomplete search",
     )
+    _add_summary_argument(explore)
+
+    ci = commands.add_parser("ci", help="set up StateGuard in continuous integration")
+    ci_commands = ci.add_subparsers(
+        dest="ci_command", required=True, parser_class=StateGuardArgumentParser
+    )
+    ci_init = ci_commands.add_parser("init", help="create a GitHub Actions workflow")
+    _add_project_arguments(ci_init)
 
     serve = commands.add_parser("serve", help="serve the local StateGuard control API")
     _add_serve_project_arguments(serve)
@@ -509,6 +539,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "serve":
             _serve(control, args)
             return 0
+        if args.command == "ci":
+            configured = control.project_setup().runtime
+            bindings = configured.environment_bindings if configured is not None else ()
+            try:
+                workflow = write_workflow(
+                    control.project_root, {item.host_name for item in bindings}
+                )
+            except FileExistsError:
+                print(f"stateguard: {WORKFLOW} already exists; nothing changed", file=sys.stderr)
+                return 2
+            except (OSError, ValueError) as exc:
+                print(f"stateguard: cannot create {WORKFLOW}: {exc}", file=sys.stderr)
+                return 2
+            print(f"created: {workflow}")
+            return 0
         if args.command == "configure":
             setup = (
                 control.configure_ai(_ai_configuration(args))
@@ -594,6 +639,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             if args.ci:
                 gate = evaluate_ci_gate(verification)
+                _append_summary(args, summarize_ci_gate(gate))
                 if args.json_output:
                     _write_json(gate)
                 else:
@@ -623,7 +669,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 _write_json(exploration)
             else:
                 _write_human(render_exploration(exploration))
-            return _EXPLORATION_EXIT_CODES[exploration.outcome] if args.ci else 0
+            if not args.ci:
+                return 0
+            _append_summary(args, summarize_exploration(exploration))
+            return _EXPLORATION_EXIT_CODES[exploration.outcome]
 
         if args.runs_command == "list":
             run_list = control.list_runs()
