@@ -1,7 +1,7 @@
 {
  "schema_version": 1,
- "completed_at": "2026-12-27T13:18:54+00:00",
- "commit": "795f55e",
+ "completed_at": "2026-12-27T13:37:20+00:00",
+ "commit": "4f80874",
  "benchmark_fingerprint": "b25e44c3c723d75c89e1a356626b255c7f53a4270b6d5773d0c705eb0967a48a",
  "python": "3.11.15",
  "platform": "Darwin arm64",
@@ -52,8 +52,8 @@
   "checks_unproven": 103,
   "sequences_tried": 451,
   "sequences_unverified": 1,
-  "sequences_per_second": 1.19,
-  "median_seconds_to_counterexample": 5.08,
+  "sequences_per_second": 1.14,
+  "median_seconds_to_counterexample": 5.07,
   "shortest_counterexamples": [
    10,
    10
@@ -168,7 +168,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 29926
+    "search_ms": 31430
    }
   },
   "tickets_no_dedupe": {
@@ -281,8 +281,8 @@
     "deliveries": 2
    },
    "timing": {
-    "to_counterexample_ms": 1142,
-    "search_ms": 1142
+    "to_counterexample_ms": 1114,
+    "search_ms": 1114
    }
   },
   "tickets_claim_first": {
@@ -395,8 +395,8 @@
     "deliveries": 2
    },
    "timing": {
-    "to_counterexample_ms": 4569,
-    "search_ms": 4569
+    "to_counterexample_ms": 4515,
+    "search_ms": 4515
    }
   },
   "tickets_race": {
@@ -508,8 +508,8 @@
     "deliveries": 2
    },
    "timing": {
-    "to_counterexample_ms": 5589,
-    "search_ms": 5589
+    "to_counterexample_ms": 5628,
+    "search_ms": 5628
    }
   },
   "tickets_recovery_double": {
@@ -624,8 +624,8 @@
     "deliveries": 3
    },
    "timing": {
-    "to_counterexample_ms": 14637,
-    "search_ms": 14637
+    "to_counterexample_ms": 15403,
+    "search_ms": 15403
    }
   },
   "courses_correct": {
@@ -736,7 +736,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 29658
+    "search_ms": 31940
    }
   },
   "courses_status_page": {
@@ -846,7 +846,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 17722
+    "search_ms": 19240
    }
   },
   "courses_two_keys": {
@@ -959,8 +959,8 @@
     "deliveries": 2
    },
    "timing": {
-    "to_counterexample_ms": 2298,
-    "search_ms": 2298
+    "to_counterexample_ms": 2664,
+    "search_ms": 2664
    }
   },
   "courses_callback_marks_paid": {
@@ -1070,7 +1070,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 17677
+    "search_ms": 18704
    }
   },
   "courses_authorized_unlocks": {
@@ -1183,8 +1183,8 @@
     "deliveries": 2
    },
    "timing": {
-    "to_counterexample_ms": 1627,
-    "search_ms": 1627
+    "to_counterexample_ms": 1655,
+    "search_ms": 1655
    }
   },
   "courses_forged_webhook": {
@@ -1295,7 +1295,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 31992
+    "search_ms": 31382
    }
   },
   "shop_correct": {
@@ -1406,7 +1406,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 32072
+    "search_ms": 31099
    }
   },
   "shop_status_regression": {
@@ -1520,8 +1520,8 @@
     "deliveries": 3
    },
    "timing": {
-    "to_counterexample_ms": 8477,
-    "search_ms": 8477
+    "to_counterexample_ms": 9176,
+    "search_ms": 9176
    }
   },
   "shop_last_event_only": {
@@ -1635,8 +1635,8 @@
     "deliveries": 3
    },
    "timing": {
-    "to_counterexample_ms": 8563,
-    "search_ms": 8563
+    "to_counterexample_ms": 7804,
+    "search_ms": 7804
    }
   },
   "shop_tampered_callback": {
@@ -1747,7 +1747,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 30735
+    "search_ms": 32575
    }
   },
   "credits_correct": {
@@ -1857,7 +1857,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 25651
+    "search_ms": 26799
    }
   },
   "credits_event_key": {
@@ -1970,8 +1970,8 @@
     "deliveries": 2
    },
    "timing": {
-    "to_counterexample_ms": 2286,
-    "search_ms": 2286
+    "to_counterexample_ms": 2474,
+    "search_ms": 2474
    }
   },
   "credits_half_credit": {
@@ -2081,7 +2081,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 26698
+    "search_ms": 27357
    }
   },
   "licenses_correct": {
@@ -2192,7 +2192,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 17693
+    "search_ms": 19187
    }
   },
   "licenses_memory_set": {
@@ -2304,8 +2304,8 @@
     "deliveries": 2
    },
    "timing": {
-    "to_counterexample_ms": 6165,
-    "search_ms": 6165
+    "to_counterexample_ms": 6163,
+    "search_ms": 6163
    }
   },
   "licenses_restart_forgets": {
@@ -2416,7 +2416,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 17960
+    "search_ms": 20954
    }
   },
   "licenses_short_memory": {
@@ -2527,7 +2527,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 28579
+    "search_ms": 30508
    }
   },
   "receipts_correct": {
@@ -2631,7 +2631,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 16864
+    "search_ms": 18488
    }
   },
   "receipts_order_paid": {
@@ -2826,7 +2826,7 @@
    },
    "timing": {
     "to_counterexample_ms": null,
-    "search_ms": 589
+    "search_ms": 872
    }
   }
  }
