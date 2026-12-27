@@ -1,7 +1,7 @@
 # StateGuard — Durable Product Context
 
-**Status:** Accepted Buildathon product architecture  
-**Context date:** 2026-08-23  
+**Status:** Accepted product architecture  
+**Context date:** 2026-12-27  
 **Purpose of this file:** Durable product truth. Read this before consequential architecture or implementation work. Update only when a lasting product decision changes.
 
 ---
@@ -22,17 +22,11 @@ StateGuard is not primarily an integration generator. Razorpay already has Agent
 
 A developer or engineering team integrating Razorpay into a backend application.
 
-### 1.4 Buildathon framing
+### 1.4 Origin and present aim
 
-StateGuard is being built for the Razorpay AI Buildathon, Open Track.
+StateGuard was built for the Razorpay AI Buildathon, Open Track. The Buildathon is over and its feature freeze no longer applies. Where this file still says "Buildathon", it records the scope decided then, which stays in force unless a section says otherwise.
 
-The product should perform well against the judging mindset visible in the Buildathon material:
-- problem taste,
-- build quality,
-- AI judgment — including where AI is and is not used,
-- failure recovery.
-
-The final product must be understandable and compelling in a roughly five-minute demo. It should feel like a serious developer tool rather than an experimental script with a UI.
+The aim now is a serious open-source developer tool whose claims are each backed by something a reader can run or inspect: the engine, the benchmark and the recorded demo.
 
 ### 1.5 Product ambition rule
 
@@ -57,7 +51,8 @@ When a valuable feature is uncertain, the preferred response is to design a proo
 - Static analysis plus dynamic local chaos verification where runtime prerequisites are available.
 - One bounded AI semantic problem: identifying the merchant-specific **customer-value action**.
 - Human resolution when semantics or merchant policy are consequentially ambiguous.
-- A fixed Razorpay-specific Failure Lab.
+- A fixed Razorpay-specific Failure Lab, SG-01 through SG-11.
+- A sequence explorer that searches payment histories shortest first.
 - Deterministic evidence and invariant evaluation.
 - CLI, local dashboard, and CI/release-gate surfaces.
 - AI-assisted explanation and patch proposal after a failure has already been proven.
@@ -80,7 +75,7 @@ The core Buildathon product does not require:
 - real-money execution,
 - production Razorpay credentials,
 - SaaS user accounts,
-- a cloud database,
+- a cloud database (a local SQLite file for background jobs is allowed),
 - arbitrary infrastructure provisioning,
 - multi-agent orchestration,
 - multiple programming-language/framework adapters.
@@ -507,7 +502,7 @@ These are current as of 2026-08-23. Current Razorpay behavior must be rechecked 
 
 ## 11. Failure Lab
 
-The Buildathon design is **7 core scenarios + 1 advanced policy scenario**.
+There are **11 named scenarios** and one **sequence explorer**. SG-01 through SG-08 were the Buildathon design. SG-09 through SG-11 and the explorer were added afterwards, when the example app's accepted fix was found to pass all eight and still deliver twice.
 
 Scenarios should run only when their graph/runtime prerequisites are applicable. `NOT APPLICABLE` is not a PASS.
 
@@ -598,6 +593,54 @@ Policy-aware scenario.
 StateGuard tests the behavior against the developer-confirmed late-authorisation policy.
 
 This is architecturally included but is lower priority than a strong SG-01 through SG-07 implementation.
+
+### SG-09 — Callback and Webhook for One Payment
+
+Input:
+- one captured webhook and one valid Checkout callback for the same payment, in both orders.
+
+Core assertion:
+- customer value occurs exactly once.
+
+It applies when both paths reach the confirmed customer-value action.
+
+### SG-10 — Redelivery After a Crash
+
+Input:
+- the worker process is killed as the customer-value action starts,
+- the same event is redelivered to a fresh process.
+
+Assertion:
+- customer value is still delivered, once.
+
+It is optional and `NEEDS INPUT` until the merchant confirms that webhook redelivery is their recovery path. Merchant policy must not be assumed.
+
+### SG-11 — Duplicate During Fulfilment
+
+Input:
+- one worker is held as the customer-value action starts,
+- a duplicate of the same event is delivered to a second worker process,
+- the first worker is released.
+
+Assertion:
+- the duplicate adds no customer value.
+
+It is optional and `NEEDS INPUT` until the merchant declares several workers. The overlap is caused and proven from the transcript. An unproven overlap is `UNVERIFIED`. A pass covers this one overlap only, and never overlaps between tasks of one async process.
+
+### Sequence explorer
+
+The explorer enumerates every valid history up to a chosen number of deliveries, shortest first, from these steps: captured, duplicate, authorized, callback, crash at the value action, redelivery and in-flight duplicate.
+
+Rules:
+- each history runs in fresh processes,
+- the first failure is therefore the shortest one, and is called shortest only when every shorter history was proven,
+- a search that is cancelled, out of time or missing proof is `INCOMPLETE`, never a pass,
+- steps the merchant has not declared, or that StateGuard could not read, are left out and named with the true reason,
+- verdicts are deterministic. No AI takes part.
+
+### Effect probe
+
+By default a verdict counts calls to the customer-value action. A merchant whose action safely ignores repeats may confirm a function that returns how much value one payment has received. Verdicts then use that count.
 
 ---
 
@@ -794,7 +837,12 @@ Accepted primary surfaces:
    - run controls/progress,
    - status/evidence tier.
 
-4. **Findings**
+4. **Sequence Explorer**
+   - live progress and cancel,
+   - shortest failing sequence,
+   - step-by-step replay linked to the graph and source.
+
+5. **Findings**
    - trace,
    - invariant,
    - source,
@@ -802,7 +850,7 @@ Accepted primary surfaces:
    - remediation,
    - re-verification.
 
-5. **Project Setup**
+6. **Project Setup**
    - `stateguard.yaml`,
    - runtime contract,
    - model provider,
@@ -823,13 +871,15 @@ Target semantics:
 
 The exact implementation may evolve, but unresolved required checks must not silently exit as success.
 
-A GitHub Actions snippet/generator is a natural stretch after the CLI gate is stable.
+`stateguard explore --ci` uses the same codes: `1` for a counterexample and `2` for an incomplete search. `3` is a usage or tool error for both.
+
+The repository is also a GitHub Action that runs both and writes a pull request summary. `stateguard ci init` generates a workflow that uses it. It names repository secrets and never writes a value.
 
 ---
 
 ## 18. Local persistence
 
-A traditional cloud database is not required for the Buildathon core.
+No cloud database is used. Immutable JSON artifacts remain the source of truth for results. A local SQLite file, `.stateguard/jobs.sqlite3`, holds only background jobs and their ordered progress events. Losing it loses no result.
 
 Preferred local project state:
 
@@ -839,8 +889,9 @@ stateguard.yaml
 .stateguard/
   project.json
   semantics.json
+  jobs.sqlite3
   runs/
-  reports/
+  explorations/
 ```
 
 Goals:
@@ -1205,15 +1256,7 @@ Source-diff invalidation, review workflow, and versioned semantic decisions.
 These are candidates if the core implementation finishes early.
 
 ### 25.1 Concurrency / race-condition testing
-High priority.
-
-Run the same event concurrently in multiple workers to detect:
-- check-then-act races,
-- non-atomic idempotency,
-- double fulfilment under parallel delivery.
-
-Why valuable:
-Sequential duplicate handling can pass while concurrent delivery still fails.
+Done as SG-11 and the explorer's in-flight duplicate, for one proven overlap between two worker processes. Overlaps inside one async process, and at points other than the value action, remain open.
 
 ### 25.2 Connected Razorpay Test Mode grounding
 Use Test Mode/API/CLI resources to provide E4 evidence.
@@ -1221,13 +1264,10 @@ Use Test Mode/API/CLI resources to provide E4 evidence.
 Do not make the core suite depend on network access.
 
 ### 25.3 GitHub Actions generator
-Generate a workflow file or precise CI snippet once `stateguard verify --ci` is stable.
+Done as `action.yml` and `stateguard ci init`.
 
 ### 25.4 Run comparison
-Show:
-- new failures,
-- resolved failures,
-- changed evidence/coverage.
+Done in the dashboard. It compares checks with the same exact key only.
 
 ### 25.5 Payment Safety Graph/source diff
 Detect changes to payment-sensitive paths and invalidate affected semantic confirmations/checks.
@@ -1249,7 +1289,7 @@ Future model:
 - compensation behavior.
 
 ### 26.2 Property-based payment state testing
-Generate many valid/adversarial event sequences from a formal payment-state model rather than only the curated Failure Lab.
+The explorer covers exhaustive short histories. Longer histories, more payments at once and a formal state model remain open.
 
 Use deterministic/model-based testing, not LLM randomness, for the state-space engine.
 
@@ -1335,18 +1375,16 @@ Longer-term graph properties may include:
 
 ## 27. Expansion priority order
 
-If the Buildathon core is completed early, preferred expansion order is:
+Concurrency testing, Test Mode grounding, GitHub Actions generation, run comparison and a first form of event-sequence testing are done. Preferred order for what remains:
 
-1. concurrency/race-condition testing,
-2. connected Razorpay Test Mode grounding,
-3. GitHub Actions generation,
-4. run comparison + graph/source diffing,
-5. multi-value fulfilment,
-6. property-based event-sequence testing,
-7. Node/Express support,
-8. refund lifecycle,
-9. GitHub App / PR integration,
-10. cloud/team platform.
+1. code StateGuard cannot read yet (dispatch tables, checks inside dependencies),
+2. clean restarts, clock changes and crashes inside the value action,
+3. graph/source diffing,
+4. multi-value fulfilment,
+5. Node/Express support,
+6. refund lifecycle,
+7. GitHub App / PR integration,
+8. cloud/team platform.
 
 This order may change only when implementation evidence or deadline constraints justify it.
 

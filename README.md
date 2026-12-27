@@ -1,289 +1,170 @@
 # StateGuard
 
-<p align="center">
-  <strong>Your payment integration works once. StateGuard proves what happens next.</strong>
-</p>
+**Find the shortest sequence of payment events that makes your backend deliver twice, or take the money and deliver nothing.**
 
-<p align="center">
-  <img alt="Python 3.11" src="https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white">
-  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-supported-009688?logo=fastapi&logoColor=white">
-  <img alt="Execution model" src="https://img.shields.io/badge/execution-local--first-7C3AED">
-  <img alt="Verdict authority" src="https://img.shields.io/badge/PASS%2FFAIL-deterministic-10B981">
-</p>
+StateGuard runs your real FastAPI app on your machine and plays Razorpay at it: webhooks, browser callbacks, retries, duplicates, forgeries, crashes and overlapping requests. It watches the one function that hands over what the customer paid for, and reports the shortest history that breaks it.
 
-> **StateGuard is a local-first reliability auditor for Razorpay integrations.** It reconstructs
-> the payment safety path through a Python/FastAPI codebase, identifies the action that actually
-> delivers customer value, and adversarially verifies whether that action remains correct when
-> payment events are duplicated, forged, retried, delayed, missing, or out of order.
+![Replay of a failing sequence: a captured webhook and the browser callback each issue a ticket for the same payment](docs/images/stateguard-replay.png)
 
-Built for the **Razorpay AI Buildathon — Open Track**.
+## The fix that looked right
 
----
+The [example app](examples/ticketing_merchant) sells tickets. Its first version checks for duplicate webhooks too late, so a repeated webhook issues a second ticket. The obvious fix is to claim each event before issuing the ticket. That fix passes all eight of StateGuard's original scenarios.
 
-## The happy path is not the hard part
+It is still broken, in two steps, two different ways:
 
-A Checkout succeeds. A webhook arrives. An order becomes paid. The demo works.
-
-But production payment failures live between those steps:
-
-- the same webhook is delivered twice;
-- a valid event is retried after an unsuccessful acknowledgement;
-- a forged webhook reaches mutation code;
-- a browser callback is tampered with—or never returns;
-- an older payment event arrives after a newer one;
-- the code marks an order paid before the payment state allowed by the merchant's policy.
-
-These are not ordinary lint findings. They are questions about **trust, ordering, idempotency,
-merchant policy, and the exact point where customer value is delivered**.
-
-StateGuard turns those questions into executable invariants with inspectable evidence.
-
-## A real failure, proven
-
-The included ticketing merchant looks reasonable: it verifies the Razorpay webhook signature,
-records payment state, and mints an admission pass. Its duplicate-event check is simply in the
-wrong place—after fulfilment.
-
-![StateGuard dashboard showing SG-02 and SG-03 as VERIFIED FAIL with E3 dynamic evidence](docs/images/stateguard-findings.png)
-
-**Two deterministic failures in the vulnerable ticketing integration: duplicate webhook delivery and acknowledgement retry.**
-
-StateGuard traced the exact confirmed customer-value action, delivered the adversarial sequences,
-and produced this real run:
-
-```text
-StateGuard verification run
-status: COMPLETED
-verified_pass: 7
-verified_fail: 2
-unverified: 0
-dynamic_coverage: 9/9
-findings: 2
-
-SG-01 VALUE_EXACTLY_ONCE_AT_POLICY_THRESHOLD: VERIFIED PASS
-SG-02 DUPLICATE_VALUE_AT_MOST_ONCE:           VERIFIED FAIL
-SG-03 RETRY_VALUE_AT_MOST_ONCE:               VERIFIED FAIL
-```
-
-The fix moves the event claim before merchant mutation and admission-pass minting. StateGuard's AI
-assistance can explain that failure and preview a bounded patch, but the preview remains visibly
-`AI-GENERATED — NOT VERIFIED`. Only an exact deterministic re-run can change the result:
-
-```text
-SG-02 VERIFIED FAIL → VERIFIED PASS / PROVEN_RESOLVED
-
-verified_pass: 9
-verified_fail: 0
-unverified: 0
-dynamic_coverage: 9/9
-findings: 0
-```
-
-Both outputs above come from the real production path in
-[`examples/ticketing_merchant`](examples/ticketing_merchant)—not fabricated dashboard data.
-
-## The key design decision: AI is useful, not authoritative
-
-Most tools either avoid semantic reasoning or let an LLM make the final judgment. StateGuard does
-neither.
-
-| Question | Authority |
+| What happens | Result |
 |---|---|
-| Where are the payment ingress, trust gates, mutations, and acknowledgements? | Deterministic source analysis |
-| Which merchant function actually delivers what the customer paid for? | AI suggestion, with human resolution when consequentially ambiguous |
-| What payment policy does this merchant intend? | Explicit merchant confirmation |
-| Which scenarios apply to this integration? | Deterministic graph and policy analysis |
-| Did an invariant pass or fail? | **Deterministic execution evidence only** |
-| What caused a proven failure, and how might it be fixed? | Bounded AI assistance |
-| Is the proposed fix correct? | **Deterministic re-verification only** |
-
-> **AI proposes meaning or remediation. StateGuard proves behavior.**
-
-That boundary is not theoretical. In the frozen semantic experiment, Gemini improved unique mapping
-coverage from **50% to 83.33%** and found **4 additional seeded defects**, but the ticketing domain
-still produced two plausible customer-value candidates:
+| The webhook arrives, then the customer's browser returns from Checkout | Two tickets for one payment |
+| The worker dies while issuing the ticket, then Razorpay redelivers the event | Paid, no ticket. The retry looks like a duplicate |
 
 ```text
-app.domain.mint_admission_pass
-app.domain.bind_attendee_roster_row
+$ stateguard explore . --depth 3
+
+StateGuard exploration: COUNTEREXAMPLE_FOUND
+sequences_tried: 4 of 33 (up to 3 deliveries)
+counterexample (2 deliveries, shortest): value was delivered 2 times for one payment
+  1. Razorpay delivers payment.captured
+  2. the customer's browser returns from Checkout
 ```
 
-The predeclared experiment outcome remains honestly **`NO_GO`**. Production StateGuard therefore
-surfaces the ambiguity and requires a human decision instead of silently guessing. See
-[`spike-test/`](spike-test) for the frozen contract and artifacts.
+The version that holds claims the payment and issues the ticket in one database transaction. StateGuard tried all 88 sequences of up to four deliveries and found no failure. In 11 of them the planned fault had nothing to act on, because the ticket was already issued.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    A[Merchant repository] --> B[Project discovery<br/>and source index]
-    B --> C[Payment<br/>Safety Graph]
-    C --> D[Customer-value<br/>semantic gate]
-    D --> E[Merchant policy<br/>and applicability]
-    E --> F[Runtime capability]
-    F --> G[Failure Lab<br/>SG-01 to SG-08]
-    G --> H[Deterministic<br/>invariant engine]
-    H --> I[Evidence, findings,<br/>CLI, dashboard, CI]
-    I --> J[AI explanation<br/>and patch preview]
-    J --> K[Exact<br/>re-verification]
-    K --> G
+    A[Your repository] --> B[Payment<br/>Safety Graph]
+    B --> C[You confirm what<br/>delivers value]
+    C --> D[Named scenarios<br/>SG-01 to SG-11]
+    C --> E[Sequence explorer]
+    D --> F[Real worker processes<br/>with traced functions]
+    E --> F
+    F --> G[Deterministic verdict]
+    G --> H[CLI, dashboard, CI]
 ```
 
-The **Payment Safety Graph** is the backbone, not a decorative visualization. It connects:
+- **Reads the code first.** Static analysis finds the webhook, the callback, the signature checks, the state changes and the path to the function that delivers value. Each fact keeps its source location.
+- **Runs the real app.** Each sequence gets fresh worker processes on loopback. StateGuard signs its own requests with test secrets, so no Razorpay account or live money is involved.
+- **Breaks it at the exact moment.** It traces the fulfilment function inside the running interpreter. It can kill the process as that function starts, or hold it there while a second worker receives the duplicate. The overlap is caused and proven, not left to timing luck.
+- **Searches shortest first.** Every valid sequence up to the chosen depth is tried in order of length, so the first failure is the shortest. A search that runs out of time says `INCOMPLETE`, never pass.
+- **Replays what happened.** The dashboard streams progress while it runs, then steps through the recorded events next to the source lines that ran.
 
-- payment ingress such as Razorpay webhooks and Checkout callbacks;
-- signature verification and server-side order binding;
-- event identity and replay guards;
-- payment-state branches;
-- merchant state mutations;
-- the confirmed customer-value action;
-- the acknowledgement boundary;
-- exact source provenance for every supported claim.
+## Does it work?
 
-## Failure Lab
+The [benchmark](benchmarks/reliability) uses small FastAPI merchants with one seeded bug each, plus correct ones. A separate program proves every label without using StateGuard, and the merchants and pass gates were committed before the first run.
 
-StateGuard ships a fixed, inspectable Razorpay-focused scenario suite. Applicability is computed per
-integration; a missing prerequisite becomes `NOT APPLICABLE`, `NEEDS INPUT`, or `UNVERIFIED`—never a
-convenient PASS.
+| Fair tests: merchants StateGuard had never seen | Bugs found | False positives |
+|---|---|---|
+| First version, 25 merchants | 1 of 17 | 0 of 8 |
+| After the first round of fixes, 9 new merchants | 2 of 6 | 0 of 3 |
+| **After the last fix, 12 new merchants** | **5 of 8** | **0 of 4** |
 
-| Scenario | What StateGuard checks |
+- On the last set, the eight original scenarios alone found 2 of the 8 bugs. The new scenarios and the explorer found 3 more.
+- It missed the 90% detection gate set in advance. The misses come from code it could not read, such as event handlers picked from a dictionary.
+- No correct merchant has been blamed in any run.
+- On the 25 merchants used to improve the engine it now finds 13 of 17. That is not a fair test, and three of those bugs need faults it does not simulate.
+- The merchants are small and were written by this project, so expect different numbers on real code.
+
+[Every run and every miss](benchmarks/reliability/README.md#every-run-so-far) is kept.
+
+## Try it
+
+You need Python 3.11 and [`uv`](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/Driv1216/StateGuard.git && cd StateGuard && uv sync --extra managed-fastapi
+```
+
+Open the dashboard on the fix that looked right, already set up in a temporary copy:
+
+```bash
+uv run python scripts/serve_demo.py naive_fix
+```
+
+Go to <http://127.0.0.1:8765/explorer> and choose **Explore**. Use `vulnerable` or `hardened` in place of `naive_fix` for the other versions.
+
+### On your own app
+
+StateGuard needs a `stateguard.yaml` ([example](examples/ticketing_merchant/stateguard.yaml)) and your app's packages installed in the same environment. Then tell it two things it must not guess.
+
+Which function delivers what the customer paid for:
+
+```bash
+uv run stateguard semantics confirm /path/to/repo --symbol app.domain.mint_admission_pass
+```
+
+And how your business works:
+
+```bash
+uv run stateguard policy confirm /path/to/repo --fulfilment CAPTURE_REQUIRED --crash-recovery WEBHOOK_REDELIVERY --worker-deployment MULTIPLE_WORKERS
+```
+
+Then test it:
+
+```bash
+uv run stateguard verify /path/to/repo
+```
+
+```bash
+uv run stateguard explore /path/to/repo --depth 4
+```
+
+If your fulfilment function safely ignores repeats, give StateGuard a function that counts what was delivered for a payment ID. Verdicts then use that count instead of the number of calls:
+
+```bash
+uv run stateguard semantics probe /path/to/repo --symbol app.domain.admission_passes_for
+```
+
+## Scenarios
+
+| Scenario | What is checked |
 |---|---|
-| **SG-01 · Normal capture** | Customer value occurs exactly once at the confirmed policy threshold. |
-| **SG-02 · Duplicate webhook** | Re-delivering one event cannot grant customer value twice. |
-| **SG-03 · Acknowledgement retry** | A modeled retry after an unsuccessful acknowledgement adds no second value action. |
-| **SG-04 · Out-of-order event** | An older authorized event adds no value and does not regress applicable merchant state. |
-| **SG-05 · Forged webhook** | Invalid webhook trust causes neither protected mutation nor customer value. |
-| **SG-06 · Tampered Checkout callback** | Mismatched order identity or signature cannot create a trusted paid outcome. |
-| **SG-07 · Lost browser callback** | The server-side webhook path can still reach the correct outcome without browser completion. |
-| **SG-08 · Late authorisation** | Pre-capture and post-capture behavior follows the merchant-confirmed late-payment policy. |
+| SG-01 Normal capture | A normal payment delivers value exactly once |
+| SG-02 Duplicate webhook | The same event twice delivers once |
+| SG-03 Acknowledgement retry | A retry after a failed response delivers nothing extra |
+| SG-04 Out-of-order event | An older `payment.authorized` adds nothing and does not undo the paid state |
+| SG-05 Forged webhook | A bad signature changes nothing |
+| SG-06 Tampered callback | A callback with the wrong order or signature is not trusted |
+| SG-07 Lost callback | The webhook alone is enough |
+| SG-08 Late authorisation | Late payments follow the policy you confirmed |
+| SG-09 Callback and webhook | Both arriving, in either order, deliver once |
+| SG-10 Crash mid-fulfilment | Redelivery after a crash still delivers |
+| SG-11 Overlapping duplicate | A duplicate on a second worker mid-fulfilment adds nothing |
 
-## Run the proof locally
+SG-10 and SG-11 run only after you confirm that webhook redelivery is your recovery path and that you run several workers.
 
-### 1. Install
-
-StateGuard currently targets Python **3.11** and uses [`uv`](https://docs.astral.sh/uv/).
-
-```console
-git clone https://github.com/Driv1216/StateGuard.git
-cd StateGuard
-uv sync --extra managed-fastapi
-uv run stateguard --version
-```
-
-### 2. Reset the deliberately vulnerable merchant
-
-The reset utility is strictly contained to the example directory. It restores the selected demo
-source, clears only demo-local StateGuard artifacts and SQLite state, and never reads provider
-credentials.
-
-```console
-uv run python examples/ticketing_merchant/reset_demo.py vulnerable
-
-export SG_DEMO_WEBHOOK_SECRET=local-demo-webhook-secret
-export SG_DEMO_CHECKOUT_SECRET=local-demo-checkout-secret
-export SG_DEMO_SERVER_ORDER_ID=order_stateguard_demo
-```
-
-### 3. Establish meaning and policy
-
-This copy-paste path uses explicit human confirmation, so no model key is required:
-
-```console
-uv run stateguard analyze examples/ticketing_merchant
-
-uv run stateguard semantics confirm examples/ticketing_merchant \
-  --symbol app.domain.mint_admission_pass
-
-uv run stateguard policy confirm examples/ticketing_merchant \
-  --fulfilment CAPTURE_REQUIRED \
-  --late-authorisation DO_NOT_FULFIL
-```
-
-To exercise the AI semantic path instead, configure `GEMINI_API_KEY` and run:
-
-```console
-uv run stateguard semantics resolve examples/ticketing_merchant
-```
-
-Model output remains a suggestion when the bundle is partial or the mapping is ambiguous. Confirm
-the exact symbol before fulfilment-specific verification.
-
-### 4. Verify and inspect
-
-```console
-uv run stateguard verify examples/ticketing_merchant
-uv run stateguard serve examples/ticketing_merchant
-```
-
-Open **<http://127.0.0.1:8765>** to explore the five dashboard surfaces:
-
-1. **Overview** — project authority, semantic state, runtime capability, and latest run;
-2. **Safety Graph** — the reconstructed trust and customer-value path with source provenance;
-3. **Failure Lab** — scenario applicability, results, and evidence tiers;
-4. **Findings** — deterministic traces, assistance, and re-verification state;
-5. **Project Setup** — typed AI, policy, runtime, and CI configuration.
-
-### 5. Prove the correction
-
-```console
-uv run python examples/ticketing_merchant/reset_demo.py fixed
-
-uv run stateguard semantics confirm examples/ticketing_merchant \
-  --symbol app.domain.mint_admission_pass
-
-uv run stateguard policy confirm examples/ticketing_merchant \
-  --fulfilment CAPTURE_REQUIRED \
-  --late-authorisation DO_NOT_FULFIL
-
-uv run stateguard verify examples/ticketing_merchant --ci
-```
-
-The corrected demo has produced 9 dynamic verified passes, no verified failures, no unverified
-checks, and an exit-0 `REQUIRED_CHECKS_PASSED` CI gate. The managed-runtime repetition gate produced
-the expected result across **5/5 vulnerable and 5/5 corrected runs**, with clean termination and no
-leftover bound ports or scratch directories.
-
-## Evidence without invented certainty
-
-Every result retains the strength and provenance of its evidence:
-
-| Tier | Meaning |
-|---|---|
-| `E0 DISCOVERED` | A structural or source fact was found. |
-| `E1 RESOLVED` | Semantic meaning or merchant policy was established. |
-| `E2 STATIC VERIFIED` | Code structure strongly supports a specific static verification claim. |
-| `E3 DYNAMIC VERIFIED` | StateGuard executed the scenario and observed deterministic behavior. |
-| `E4 RAZORPAY GROUNDED` | Optional sanitized Razorpay Test Mode resource evidence additionally grounds SG-01's input profile. |
-
-The user-facing result vocabulary stays deliberately factual:
+## What a verdict means
 
 ```text
-VERIFIED PASS · VERIFIED FAIL · STATIC WARNING
-NEEDS INPUT · UNVERIFIED · NOT APPLICABLE
+VERIFIED PASS · VERIFIED FAIL · STATIC WARNING · NEEDS INPUT · UNVERIFIED · NOT APPLICABLE
 ```
 
-Only `VERIFIED FAIL` receives critical failure treatment. Static evidence is never represented as
-runtime proof, and StateGuard does not manufacture an unexplained “safety score.”
+Only observed behavior of the running app can produce a pass or a fail. Missing evidence, an unanswered question or a crashed harness is never shown as a pass. Evidence is graded from `E0` (found in source) through `E3` (executed and observed) to `E4` (also matched to a real Razorpay Test Mode payment).
 
-## CI is the same verifier, not a second truth system
+**AI never decides a verdict.** A model may suggest which function delivers value, explain a proven failure or draft a patch. You confirm the first, and only a fresh run can show that a patch works. An early experiment on letting AI pick the function alone ended in a [`NO_GO`](spike-test), which is why you are asked.
 
-```console
-uv run stateguard verify /path/to/repo --ci
-uv run stateguard verify /path/to/repo --ci --json
+## In CI
+
+```bash
+uv run stateguard ci init /path/to/repo
 ```
 
-`verify --ci` creates the same immutable canonical run as ordinary verification, then applies a
-deterministic release-gate projection:
+This writes a GitHub Actions workflow that tests each pull request and adds the result to its summary. It uses this repository as the action:
 
-| Exit | Meaning |
-|---:|---|
-| `0` | Applicable required checks passed. |
-| `1` | At least one core or optional check produced a deterministic `VERIFIED FAIL`. |
-| `2` | Required verification was not proven, including zero applicable core checks. |
-| `3` | Usage or operational failure prevented a valid gate result. |
+```yaml
+- uses: Driv1216/StateGuard@v0.1.0
+  with:
+    project: .
+    requirements: requirements.txt
+    explore-depth: "3"
+```
 
-Completed gate JSON is written to stdout for exits `1` and `2`; safe operational error JSON is
-written to stderr for exit `3`. `NOT APPLICABLE` is never relabeled as PASS.
+| Exit code | `verify --ci` | `explore --ci` |
+|---:|---|---|
+| 0 | Every required check passed | No failure in any sequence tried |
+| 1 | A proven failure | A failing sequence was found |
+| 2 | Something required was not proven | The search did not finish |
+| 3 | Usage or tool error | Usage or tool error |
 
 ## Optional Razorpay Test Mode grounding
 
@@ -305,20 +186,13 @@ E4 means **Test Mode resource-profile grounding**. It does not claim evidence of
 delivery, signature verification, retries, duplicates, or provider execution. If provider evidence
 is unavailable, the ordinary E3 result and CI truth remain unchanged.
 
-## Supported today
+## Limits
 
-- Python 3.11 repositories;
-- FastAPI as the fully supported backend framework;
-- Razorpay Payment Gateway surfaces for Standard Checkout and payment webhooks;
-- managed local execution, bring-your-own non-production test targets, and static-only degradation;
-- Gemini and OpenAI-compatible semantic/remediation adapters behind a StateGuard-owned interface;
-- CLI, loopback-only local dashboard/API, immutable run history, and CI gating;
-- bounded patch previews that never modify merchant code automatically.
-
-StateGuard is intentionally **not** a generic security scanner, payment integration generator,
-production observability service, or cloud arbitrary-code runner. It performs no real-money chaos,
-does not execute merchant code in production, and does not turn unavailable runtime evidence into a
-PASS.
+- Python 3.11 and FastAPI 0.141 only, with Razorpay Standard Checkout and payment webhooks.
+- Code it cannot follow is reported as unverified. Known cases are event handlers picked from a dictionary and callback checks inside a dependency.
+- Crashes happen as the fulfilment function starts, not at every line inside it. Restarts, clock changes and overlaps within one async process are not simulated.
+- "No failure found" covers the sequences tried and nothing more.
+- It runs your code locally. It is not a sandbox, never touches production and uses no live money.
 
 ## Configuration
 
@@ -355,54 +229,23 @@ and diagnostics. Missing mappings fail closed as `UNVERIFIED`.
 See [`docs/RUNTIME_CAPABILITY.md`](docs/RUNTIME_CAPABILITY.md) for lifecycle facts, tested runtime
 compatibility, target safety boundaries, and managed/BYO/static configuration modes.
 
-## CLI map
+## Architecture
 
-```console
-uv run stateguard config validate /path/to/stateguard.yaml
-uv run stateguard analyze /path/to/repo --json
-uv run stateguard semantics resolve /path/to/repo
-uv run stateguard semantics confirm /path/to/repo --symbol package.module.callable
-uv run stateguard policy confirm /path/to/repo --fulfilment CAPTURE_REQUIRED
-uv run stateguard applicability analyze /path/to/repo
-uv run stateguard runtime assess /path/to/repo
-uv run stateguard verify /path/to/repo
-uv run stateguard serve /path/to/repo
-uv run stateguard runs list /path/to/repo
-uv run stateguard runs latest /path/to/repo
-```
+- **Engine:** Python, with typed and fingerprinted Pydantic contracts. Runs are stored as immutable JSON in `.stateguard/`.
+- **Local server:** Python's standard library only, so it never clashes with your app's FastAPI version. It binds to loopback and checks host and origin.
+- **Jobs:** one background job at a time, stored in SQLite. Progress streams over server-sent events and resumes after a dropped connection.
+- **Dashboard:** React 19 and TypeScript, shipped inside the Python package.
 
-Human-readable and typed JSON surfaces share the same application core. Project paths are positional;
-the hidden `--repository` alias remains only for compatibility.
+More detail: [product decisions](docs/STATEGUARD_CONTEXT.md), [current state](docs/CURRENT_STATE.md), [runtime](docs/RUNTIME_CAPABILITY.md).
 
 ## Development
 
-```console
-uv sync --extra managed-fastapi
-uv run pytest
-uv run ruff check src tests
-uv run ruff format --check src tests
-uv run mypy src
-uv build
+```bash
+uv sync --all-groups --all-extras && uv run pytest && uv run ruff check src tests benchmarks scripts && uv run mypy
 ```
 
-Use proportional verification while developing: focused tests for isolated changes, subsystem gates
-for coherent batches, and the broader suite for release/demo gates. The frozen experiment under
-`spike-test/` must not be rerun or tuned as though its original outcome can change.
+```bash
+cd dashboard && npm ci && npm test && npm run build && npx playwright install chromium && npm run e2e
+```
 
-## Project truth and deeper reading
-
-- [`docs/STATEGUARD_CONTEXT.md`](docs/STATEGUARD_CONTEXT.md) — accepted product architecture,
-  invariants, Razorpay rule catalog, scope, and permanent principles;
-- [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) — current implementation status, completed proof,
-  verification record, and known limitations;
-- [`docs/RUNTIME_CAPABILITY.md`](docs/RUNTIME_CAPABILITY.md) — runtime authority, instrumentation,
-  isolation, and target-safety contract;
-- [`spike-test/`](spike-test) — immutable semantic experiment contract and its `NO_GO` result;
-- [`examples/ticketing_merchant/`](examples/ticketing_merchant) — the vulnerable-to-corrected product
-  walkthrough.
-
----
-
-<p align="center">
-  <strong>Integration tools help build the payment path.<br>StateGuard reconstructs and adversarially verifies it.</strong>
-</p>
+`uv run python scripts/record_demo.py` records the read-only demo again, and `npm run build:recorded` builds it.

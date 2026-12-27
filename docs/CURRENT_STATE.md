@@ -1,6 +1,6 @@
 # StateGuard — Current State
 
-**Last meaningful update:** 2026-09-02
+**Last meaningful update:** 2026-12-27
 
 **Purpose of this file:** Current implementation reality and near-term execution state. Keep concise. Update after meaningful capability/architecture/verification changes — not after every small edit.
 
@@ -8,84 +8,35 @@
 
 ## 1. Current objective
 
-**Buildathon product complete; live walkthrough and genuine Razorpay Test Mode E4 proof complete.**
+**The Buildathon is over and its feature freeze is lifted. StateGuard 2.0 is built on the branch `feat/sequence-explorer` and awaits review. It is not merged, pushed or released.**
 
-Project Discovery, the Python/FastAPI Source Index, the Step 2 structural Payment Safety Graph,
-Step 3 provider-agnostic customer-value semantic resolution, Step 4 merchant policy/scenario
-applicability, Step 5 exact runtime capability/instrumentation, Step 6 managed execution, Step 7
-durable evidence/finding orchestration, the Step 8 stable CLI/local control API, Step 10 bounded
-remediation/re-verification, Step 11 deterministic CI gate, and Step 12 demo hardening / independent
-verification are complete.
+What it adds:
+- SG-09 (callback and webhook together), SG-10 (redelivery after a crash) and SG-11 (duplicate during fulfilment),
+- a sequence explorer, `stateguard explore`, that finds the shortest failing payment history,
+- an optional effect probe, so an action that ignores repeats is not blamed for them,
+- background jobs with progress over server-sent events, cancel and restart recovery,
+- a Sequence Explorer page with step-by-step replay, and run comparison,
+- a reliability benchmark with an independent oracle, in `benchmarks/`,
+- a GitHub Action, `stateguard ci init`, CI for this repository and a read-only recorded demo.
 
-The bounded stretch path can now fetch one developer-supplied captured Razorpay Test Mode Payment
-and its linked paid Order, sanitize the resource pair, ground only the SG-01 synthetic payment
-profile, and promote only an already verified SG-01 check from E3 to E4. Acquisition is fetch-only,
-credentials and resource IDs remain ephemeral, Live/unknown keys fail closed before network access,
-and every unavailable-provider path retains ordinary E3 verification and unchanged CI truth. E4 is
-explicitly resource-profile grounding, not webhook-delivery, signature, retry, or duplicate evidence.
+Why it was needed: the example's accepted fix, then called `fixed`, passed every check and still issued two tickets when the callback and webhook both arrived, and none when a worker crashed. It is now the `naive_fix` stage. `hardened` is the stage that holds.
 
-The ticketing merchant walkthrough has now exercised the real production path end to end. A one-attempt
-Gemini `gemini-3.7-flash` semantic call succeeded through the configured provider adapter
-(3,067 input tokens, 384 output tokens, approximately 6.15 seconds, no provider failure). Because the
-semantic bundle was `BUNDLE_PARTIAL`, its bounded suggestions—including
-`app.domain.mint_admission_pass`, `app.domain.bind_attendee_roster_row`, and related storage
-functions—remained non-authoritative; the developer explicitly confirmed
-`app.domain.mint_admission_pass`, producing `UNIQUE` / `HUMAN_CONFIRMED` authority. This was a live
-product-path smoke, not a benchmark or a change to the frozen semantic spike.
+| Demo stage | Passed | Failed | Explorer |
+|---|---|---|---|
+| `vulnerable` | 8 | 5 | captured, duplicate |
+| `naive_fix` | 10 | 3 | captured, callback |
+| `hardened` | 13 | 0 | no failure in 88 sequences of up to 4 deliveries (77 passed, 11 had no fault to trigger) |
 
-Against the intentionally vulnerable merchant, the canonical run proved SG-01 `VERIFIED PASS` at E3,
-SG-02 and SG-03 `VERIFIED FAIL` at E3, and two actionable findings. SG-02 recorded one exact target entry
-and normal return for each of the initial and duplicate deliveries; other protected checks passed and
-optional/non-applicable assertions remained honestly `NOT APPLICABLE`. A real production Gemini
-remediation call then rebuilt current finding authority without blocking drift, produced a grounded
-explanation and bounded diff that moved event claiming before merchant mutation and customer-value
-execution, retained
-`AI-GENERATED — NOT VERIFIED`, and modified no merchant file. After the developer explicitly applied the
-corrected source, exact-key deterministic re-verification proved SG-02
-`VERIFIED FAIL → VERIFIED PASS` / `PROVEN_RESOLVED`; SG-03 also passed. The corrected run contained
-9 verified passes, no verified failures or unverified checks, zero findings, and honest
-`NOT APPLICABLE` assertions. The live CI run then returned `REQUIRED_CHECKS_PASSED` with exit 0.
+The earlier concurrency NO-GO was about simultaneous requests proving nothing by themselves. SG-11 avoids that by holding one worker at the value action, so the overlap is caused and proven.
 
-A genuine Razorpay Test Mode Payment created through Standard Checkout and its linked paid Order were
-successfully fetched, validated, and sanitized by the fetch-only grounding adapter. The Payment
-reported entity `payment`, status `captured`, `captured == true`, amount 100, and currency INR; the
-linked Order reported entity `order`, status `paid`, amount 100, amount paid 100, amount due 0, and
-currency INR. The E4-enabled canonical run produced 9 verified passes, no failures or unverified
-checks, 9/9 dynamic coverage, and zero findings. Only SG-01 was promoted to
-`E4 RAZORPAY GROUNDED` and displayed
-`TEST MODE RESOURCE PROFILE GROUNDED`; StateGuard still executed SG-01 locally and retained the explicit
-disclaimer that this was resource-profile grounding, not webhook-delivery evidence. SG-02 through SG-08
-remained E3. No credential, resource ID, signature, or customer/payment-method data was persisted.
-
-Managed runtime verification was optimized to ~4.2 seconds per canonical run. Independent repetition
-testing confirmed 5/5 vulnerable and 5/5 corrected cycles with 100% deterministic repeatability and zero
-resource leaks. The packaged distribution was independently verified via clean-room wheel smoke testing.
-
-The live ticketing walkthrough regression is fixed: schema-v3 findings retain the same
-relevance-scoped Step 10 current-authority rebuilding as schema v2, while schema v1 retains its
-conservative whole-authority fallback. Dashboard result/evidence contracts now use the canonical
-space-separated API values, so a backend-critical SG-02 `VERIFIED FAIL` at E3 remains eligible for
-bounded assistance and receives critical presentation. Non-`VERIFIED FAIL` findings remain
-ineligible; assistance remains non-authoritative and preview-only. The dashboard also now distinguishes
-a successful partial-bundle provider response from an actual provider failure.
-
-A dedicated concurrency feasibility pass concluded **NO-GO for Buildathon implementation**. The current
-managed runtime cannot product-generally prove that duplicate requests overlap at the race-sensitive
-event-identity decision boundary; simultaneous in-flight HTTP/ASGI requests are insufficient authority.
-A defensible implementation needs either an explicit merchant-visible synchronization contract or a
-substantial branch-level/runtime concurrency redesign. No SG-09, sleep-based race widening,
-scheduler-luck PASS, hidden demo hook, concurrent Razorpay claim, or Buildathon schema/runtime redesign
-will be added. Concurrency remains the highest-priority post-Buildathon runtime extension.
+Benchmark, blind first runs only: 1 of 17 bugs, then 2 of 6 after one round of fixes, then **5 of 8 on the final set after the last fix**, with no false positives in any run. The 0.9 detection gate was missed. `benchmarks/reliability/README.md` has every run.
 
 ---
 
 ## 2. Current project status
 
-### Product selection
-StateGuard is the selected Razorpay AI Buildathon project.
-
 ### Product architecture
-Accepted for Buildathon implementation.
+Accepted. First built for the Razorpay AI Buildathon.
 
 The accepted core is:
 - local-first FastAPI/Razorpay reliability auditor,
@@ -94,7 +45,7 @@ The accepted core is:
 - human ambiguity resolution,
 - merchant payment policy,
 - static + dynamic verification,
-- 7 core Failure Lab scenarios + 1 advanced policy scenario,
+- 11 named Failure Lab scenarios and a shortest-first sequence explorer,
 - deterministic invariants/evidence,
 - AI explanation/patch preview,
 - deterministic re-verification,
@@ -102,7 +53,7 @@ The accepted core is:
 - optional Razorpay Test Mode grounding.
 
 ### Production implementation
-**Batch 0 foundation, Steps 1–12, and bounded SG-01 Test Mode E4 grounding complete.**
+**Batch 0 foundation, Steps 1–12, bounded SG-01 Test Mode E4 grounding, and the 2.0 work in section 1 complete.** The list below was written before 2.0. Where it says five routes, one server thread, synchronous verification, no progress or cancel, SG-01 to SG-08, or `main.fixed.py`, section 1 is current.
 
 Implemented:
 - `src/stateguard` production package and isolated wheel/sdist packaging,
@@ -395,10 +346,8 @@ Not yet implemented:
 - bounded merchant-normal input/state-reset authority for proving zero-entry dependency failures,
   generic merchant late-state seeding, actual Razorpay webhook/retry/duplicate grounding,
   timing/timeout scenarios,
-  targeted/change-impact verification, automatic patch application, autonomous remediation, or
-  concurrent scenario execution. A proof-quality concurrent SG-02 assertion is explicitly deferred
-  after the Buildathon feasibility pass found no bounded product-general overlap mechanism in the
-  current runtime.
+  targeted/change-impact verification, automatic patch application, autonomous remediation,
+  clean restarts, clock changes, crashes inside the value action, or overlaps within one async process.
 
 Final Step 8 closure verification passed all 294 production tests, including SG-01 through SG-08,
 Step 7 evidence/storage authority, stable CLI/JSON/configuration surfaces, real CLI/HTTP run-history
@@ -523,6 +472,10 @@ Core Failure Lab:
 
 Advanced:
 - SG-08 Late Authorisation
+- SG-10 Redelivery After a Crash, once the merchant confirms that recovery path
+- SG-11 Duplicate During Fulfilment, once the merchant declares several workers
+
+SG-09 Callback and Webhook for One Payment is core.
 
 ### Results/evidence
 Evidence tiers:
@@ -551,6 +504,7 @@ Dashboard primary surfaces:
 - Overview
 - Safety Graph
 - Failure Lab
+- Sequence Explorer
 - Findings
 - Project Setup
 
@@ -674,23 +628,16 @@ Complete. `examples/ticketing_merchant` demonstrates:
 - managed-runtime exact-tracing optimization (~4.2s verification duration),
 - bounded reset utility (`reset_demo.py`) with strict local containment.
 
-### Step 13 — Stretch only if core is strong
-Bounded Razorpay Test Mode grounding is complete and live-proven. Concurrency/race testing remains the
-first post-Buildathon runtime stretch, but its current implementation decision is NO-GO for the
-submission window because deterministic race-window overlap requires a new explicit checkpoint
-contract or a substantially larger runtime-instrumentation design.
+### Step 13 — Stretch
+Razorpay Test Mode grounding and concurrency testing (SG-11) are complete.
 
 ---
 
 ## 6. Immediate next work
 
-1. Freeze Buildathon feature development; concurrency is NO-GO for the submission window and remains
-   the first post-Buildathon runtime stretch.
-2. Run one final coherent release/packaging gate after the live-walkthrough fixes and documentation
-   update.
-3. Finalize the five-minute demo narrative around the already live-proven workflow.
-4. Preserve deterministic authority, exact-key re-verification, E4's resource-profile-only meaning,
-   the five-route product surface, and the existing deferred scope boundaries.
+1. Review and push the branch. Pushing, tagging `v0.1.0`, GitHub Pages and PyPI each need the owner's go-ahead. Workflows from `stateguard ci init` point at the `v0.1.0` tag, so they work only once it exists.
+2. Read more ordinary FastAPI code. The benchmark's remaining misses are event handlers picked from a dictionary and callback checks inside a dependency.
+3. Test newer Starlette releases. The `managed-fastapi` extra pins the tested 1.6 series.
 
 ---
 
@@ -704,6 +651,9 @@ Mitigation:
 - merchant-supplied test environment,
 - static fallback,
 - do not provision arbitrary infra.
+
+### Code it cannot read
+Most missed benchmark bugs came from unread code, not from wrong verdicts. Unread code is `UNVERIFIED`, so a real merchant may see exit 2 until support grows.
 
 ### Payment Safety Graph false structure
 A graph can look impressive while encoding incorrect control/data flow.
@@ -776,7 +726,15 @@ Mitigation:
 - overall frozen result: NO_GO,
 - evaluation artifacts preserved.
 
-### Production StateGuard
+### Production StateGuard 2.0
+- full Python suite: 454 passed, 1 skipped (the credential-gated Razorpay Test Mode smoke),
+- Ruff lint and format clean across 322 files in `src`, `tests`, `benchmarks` and `scripts`; strict mypy clean across 115 production files,
+- 26 Vitest tests, TypeScript and both dashboard builds passed; one Playwright test drives explore, live progress, replay and reload with a clean console,
+- clean install from the wheel: `naive_fix` exits 1 with the shortest failing sequence and `hardened` exits 0, using the same commands as `action.yml`. This check found that the `managed-fastapi` extra allowed an untested Starlette, now pinned,
+- the benchmark oracle proves all 46 labels without StateGuard,
+- not verified: the GitHub workflows and the action have not run on GitHub.
+
+### Production StateGuard before 2.0
 - live production semantic proof: one Gemini `gemini-3.7-flash` attempt succeeded with no provider
   failure (3,067 input tokens, 384 output tokens, approximately 6.15 seconds). The
   `BUNDLE_PARTIAL` result correctly remained a bounded suggestion set until explicit human

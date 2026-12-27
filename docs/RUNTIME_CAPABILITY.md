@@ -191,3 +191,12 @@ aliased targets, methods, concurrent correlation, assignment success/failure, be
 preservation, tracer containment, exact mismatch, and value absence. Material failure of coroutine
 terminal classification, threadpool correlation, instruction completion, or behavior preservation
 requires revisiting the mechanism rather than weakening event meaning.
+
+## Fault controls
+
+SG-10, SG-11 and the sequence explorer use two controls inside the managed worker. Both act only on the exact confirmed customer-value function, as it is entered.
+
+- **Crash:** the worker flushes its observations and exits at once. The transcript records an expected termination, separate from an unexpected crash. The next delivery goes to a fresh process.
+- **Hold:** the worker pauses that one request, up to a deadline inside the request timeout, while a duplicate goes to a second worker process. It is then released. If the hold was not reached or its deadline passed, the result is `UNVERIFIED`.
+
+Neither control covers a crash or an overlap at any other point in the merchant's code.
