@@ -262,3 +262,7 @@ cd dashboard && npm ci && npm test && npm run build && npx playwright install ch
 ```
 
 `uv run python scripts/record_demo.py` records the read-only demo again, and `npm run build:recorded` builds it.
+
+## License
+
+[MIT](LICENSE)
