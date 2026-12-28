@@ -8,7 +8,7 @@ export const LANE_LABELS: Record<Lane, string> = {
   razorpay: "Razorpay",
   workerA: "Worker A",
   workerB: "Worker B",
-  value: "Customer value",
+  value: "Fulfilment",
 };
 
 const STEP_LABELS: Record<SequenceStep, string> = {
@@ -47,6 +47,11 @@ export interface ReplayFrame {
 
 export function stepLabel(step: SequenceStep): string {
   return STEP_LABELS[step] ?? step.replaceAll("_", " ").toLowerCase();
+}
+
+/** Reads a sequence as one phrase: "Captured webhook, then browser callback". */
+export function sequenceLabel(steps: SequenceStep[]): string {
+  return steps.map((step, position) => (position === 0 ? stepLabel(step) : stepLabel(step).toLowerCase())).join(", then ");
 }
 
 export function formatElapsed(microseconds: number): string {
@@ -112,12 +117,12 @@ export function decisiveFrame(frames: ReplayFrame[]): number {
 export function verdictSentence(trial: SequenceTrial): string {
   const delivered = trial.outcome?.delivered_count;
   if (trial.state === "NOT_REALIZED") {
-    return "The merchant never entered fulfilment, so the planned fault had nothing to act on.";
+    return "The app never started the delivery, so there was nothing to interrupt.";
   }
   if (delivered === null || delivered === undefined || trial.state === "UNVERIFIED") {
     return "StateGuard could not prove what this sequence delivered.";
   }
   if (delivered === 0) return "The payment was captured, but the customer received nothing.";
-  if (delivered === 1) return "The customer received value exactly once.";
-  return `The customer received value ${delivered} times for one payment.`;
+  if (delivered === 1) return "One payment, delivered once.";
+  return `One payment, delivered ${delivered} times.`;
 }

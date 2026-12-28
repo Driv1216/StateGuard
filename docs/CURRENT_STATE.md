@@ -729,7 +729,8 @@ Mitigation:
 ### Production StateGuard 2.0
 - full Python suite: 454 passed, 1 skipped (the credential-gated Razorpay Test Mode smoke),
 - Ruff lint and format clean across 322 files in `src`, `tests`, `benchmarks` and `scripts`; strict mypy clean across 115 production files,
-- 26 Vitest tests, TypeScript and both dashboard builds passed; one Playwright test drives explore, live progress, replay and reload with a clean console,
+- the dashboard was redesigned on 2026-12-28: a payment-against-fulfilment tally in the replay, light and dark themes, and phone layouts. Red now marks only a proven failure. Saving runtime settings no longer drops variable mappings or timeouts, and request evidence shows its HTTP status,
+- 30 Vitest tests, TypeScript and both dashboard builds passed; one Playwright test drives explore, live progress, replay and reload with a clean console,
 - clean install from the wheel: `naive_fix` exits 1 with the shortest failing sequence and `hardened` exits 0, using the same commands as `action.yml`. This check found that the `managed-fastapi` extra allowed an untested Starlette, now pinned,
 - the benchmark oracle proves all 46 labels without StateGuard,
 - CI passed on GitHub for `24f16a2`: Python, dashboard, browser, and the action from this checkout, which failed `naive_fix` and passed `hardened` as expected,

@@ -1,9 +1,10 @@
+import type { ReactNode } from "react";
 import Dagre from "@dagrejs/dagre";
-import { MarkerType, type Edge, type Node } from "@xyflow/react";
+import { MarkerType, Position, type Edge, type Node } from "@xyflow/react";
 
 import type { GraphArtifact, GraphEdgeRecord, GraphNodeRecord } from "../../api/contracts";
 
-export interface GraphNodeData extends Record<string, unknown> { record: GraphNodeRecord; label: string }
+export interface GraphNodeData extends Record<string, unknown> { record: GraphNodeRecord; label: ReactNode }
 export interface GraphEdgeData extends Record<string, unknown> { record: GraphEdgeRecord }
 
 export function layoutGraph(graph: GraphArtifact): { nodes: Node<GraphNodeData>[]; edges: Edge<GraphEdgeData>[] } {
@@ -19,6 +20,8 @@ export function layoutGraph(graph: GraphArtifact): { nodes: Node<GraphNodeData>[
         id: record.node_id,
         data: { record, label: record.label },
         position: { x: position.x - 115, y: position.y - 42 },
+        sourcePosition: Position.Right,
+        targetPosition: Position.Left,
         className: `graph-node node-${record.kind.toLowerCase().replaceAll("_", "-")}`,
         ariaLabel: `${record.kind.replaceAll("_", " ")}: ${record.label}`,
       };
@@ -27,7 +30,7 @@ export function layoutGraph(graph: GraphArtifact): { nodes: Node<GraphNodeData>[
       id: record.edge_id,
       source: record.source_node_id,
       target: record.target_node_id,
-      label: record.kind.replaceAll("_", " "),
+      label: record.kind.replaceAll("_", " ").toLowerCase(),
       data: { record },
       type: "smoothstep",
       markerEnd: { type: MarkerType.ArrowClosed },

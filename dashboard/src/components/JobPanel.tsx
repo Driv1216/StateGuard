@@ -1,7 +1,7 @@
 import { jobTitle, useDashboardActions, useDashboardState } from "../app/state";
 import type { JobEvent, JobProgress } from "../api/contracts";
-import { stepLabel } from "../features/replay/model";
-import { Button, Panel, StatusBadge } from "./ui";
+import { sequenceLabel } from "../features/replay/model";
+import { Button, Panel, StatusBadge, words } from "./ui";
 
 const SHOWN_RESULTS = 8;
 const ENDINGS: Record<string, string> = {
@@ -10,11 +10,9 @@ const ENDINGS: Record<string, string> = {
 };
 
 function describe(progress: JobProgress): string {
-  if (progress.steps?.length) return progress.steps.map(stepLabel).join(" → ");
+  if (progress.steps?.length) return sequenceLabel(progress.steps);
   if (progress.scenario_id) {
-    return [progress.scenario_id, progress.assertion_key?.replaceAll("_", " ").toLowerCase()]
-      .filter(Boolean)
-      .join(" · ");
+    return progress.assertion_key ? `${progress.scenario_id}: ${words(progress.assertion_key)}` : progress.scenario_id;
   }
   return progress.kind === "PUBLISHING" ? "Saving the result" : "Preparing the merchant app";
 }
@@ -34,7 +32,7 @@ export function JobPanel({ kind }: { kind: "VERIFY" | "EXPLORE" }) {
   const reports = jobEvents.filter((item): item is JobEvent & { progress: JobProgress } => item.progress !== null);
   const latest = reports.at(-1)?.progress;
   const finished = reports.filter((item) => item.progress.kind.endsWith("_FINISHED"));
-  return <Panel className="job-panel" eyebrow={running ? "Running now" : "Last run"} title={jobTitle(job.request)}>
+  return <Panel className="job-panel" title={running ? "Running now" : "Last run"}>
     <div className="job-head">
       <p>{running ? (latest ? describe(latest) : "Starting") : (ENDINGS[job.state] ?? job.state)}</p>
       {running
@@ -43,7 +41,7 @@ export function JobPanel({ kind }: { kind: "VERIFY" | "EXPLORE" }) {
     </div>
     {latest ? <>
       <progress value={latest.completed} max={Math.max(latest.total, 1)} aria-label={`${jobTitle(job.request)} progress`} />
-      <p className="job-count">{latest.completed} of {latest.total}{running && jobStream === "reconnecting" ? " · Reconnecting" : ""}</p>
+      <p className="job-count">{latest.completed} of {latest.total}{running && jobStream === "reconnecting" ? ". Reconnecting" : ""}</p>
     </> : null}
     {running && finished.length ? <ol className="job-results">{finished.slice(-SHOWN_RESULTS).reverse().map(({ sequence, progress }) => <li key={sequence}>
       <span>{describe(progress)}</span><StatusBadge value={resultLabel(progress)} />

@@ -22,12 +22,14 @@ const finishedSequence = (sequence: number, steps: string[], result: string) => 
 let runningJobs: object[] = [];
 let explorations: object[] = [];
 let currentJob: object = job();
+let currentProject: object = project;
 
 function setup(path: string) {
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const target = `${init?.method ?? "GET"} ${String(input)}`;
     switch (target) {
-      case "GET /api/v1/project": return json(project);
+      case "GET /api/v1/project": return json(currentProject);
+      case "PUT /api/v1/config/runtime": return json(currentProject);
       case "GET /api/v1/semantics": return json(semantics);
       case "GET /api/v1/runs": return json({ schema_version: 1, runs: [] });
       case "GET /api/v1/jobs": return json({ schema_version: 1, jobs: runningJobs });
@@ -54,6 +56,7 @@ beforeEach(() => {
   runningJobs = [];
   explorations = [];
   currentJob = job();
+  currentProject = project;
   FakeEventSource.instances = [];
   vi.stubGlobal("EventSource", FakeEventSource);
   return () => vi.unstubAllGlobals();
@@ -117,4 +120,20 @@ it("says when it is reconnecting and asks the server once the browser gives up",
   currentJob = job({ state: "INTERRUPTED" });
   act(() => source.fail(FakeEventSource.CLOSED));
   expect(await screen.findByText(/server stopped before this finished/)).toBeInTheDocument();
+});
+
+it("keeps every variable and timeout when the runtime settings are saved", async () => {
+  currentProject = { ...project, runtime_mode: "managed", runtime: { ...project.runtime, mode: "managed", working_directory: ".", startup_timeout_seconds: 45, request_timeout_seconds: 12, shutdown_timeout_seconds: 7, environment_bindings: [{ child_name: "APP_SECRET", host_name: "TEST_SECRET" }, { child_name: "APP_ORDER", host_name: "TEST_ORDER" }] } };
+  const user = userEvent.setup();
+  const fetchMock = setup("/setup");
+  await screen.findByDisplayValue("APP_ORDER");
+  await user.click(screen.getByRole("button", { name: "Save runtime" }));
+  const sent = fetchMock.mock.calls.find(([, init]) => init?.method && init.method !== "GET");
+  expect(JSON.parse(String(sent?.[1]?.body))).toMatchObject({
+    mode: "managed",
+    env_from_host: { APP_SECRET: "TEST_SECRET", APP_ORDER: "TEST_ORDER" },
+    startup_timeout_seconds: 45,
+    request_timeout_seconds: 12,
+    shutdown_timeout_seconds: 7,
+  });
 });

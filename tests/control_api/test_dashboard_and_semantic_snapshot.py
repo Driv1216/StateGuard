@@ -142,6 +142,7 @@ def test_dashboard_exact_routes_assets_and_strict_headers(
         assert headers["content-type"] in {
             "text/css; charset=utf-8",
             "text/javascript; charset=utf-8",
+            "font/woff2",
         }
 
     for target in ("/history", "/assets/../index.html", "/assets/missing.js"):

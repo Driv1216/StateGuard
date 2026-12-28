@@ -1,101 +1,122 @@
 import { Link } from "react-router-dom";
 
 import { useDashboardActions, useDashboardState, useServerActionDisabled } from "../../app/state";
-import { Button, DefinitionList, Fingerprint, PageHeader, Panel, StateMessage, StatusBadge, formatDate } from "../../components/ui";
+import type { RunSummary } from "../../api/contracts";
+import { Button, DefinitionList, Fingerprint, PageHeader, Panel, StateMessage, StatusBadge, formatDate, words } from "../../components/ui";
 
-const summaryRows = [
-  ["verified_pass", "VERIFIED PASS"],
+const RESULTS = [
   ["verified_fail", "VERIFIED FAIL"],
   ["static_warning", "STATIC WARNING"],
-  ["needs_input", "NEEDS INPUT"],
   ["unverified", "UNVERIFIED"],
+  ["needs_input", "NEEDS INPUT"],
+  ["verified_pass", "VERIFIED PASS"],
   ["not_applicable", "NOT APPLICABLE"],
 ] as const;
+
+/** Says what the run proved. Anything unproven keeps it from sounding like a pass. */
+export function runHeadline(summary: RunSummary): string {
+  const failed = summary.verified_fail;
+  if (failed) return `${failed} payment ${failed === 1 ? "check" : "checks"} failed.`;
+  const open = summary.unverified + summary.needs_input + summary.static_warning;
+  if (open) return `No proven failure, but ${open} ${open === 1 ? "check is" : "checks are"} still open.`;
+  if (summary.verified_pass) return `All ${summary.verified_pass} checks that apply passed.`;
+  return "This run proved nothing yet.";
+}
 
 export function OverviewPage() {
   const state = useDashboardState();
   const actions = useDashboardActions();
   const disabled = useServerActionDisabled();
-  const latest = state.selectedReport;
+  const report = state.selectedReport;
+  const failures = report?.checks.filter((check) => check.result === "VERIFIED FAIL") ?? [];
+  const steps = [
+    { done: state.analysis !== null, title: "Read the code", text: "Finds the webhook, the callback and the path to delivery. Opening this page never does it for you.", action: <Button variant="primary" disabled={disabled} onClick={() => void actions.analyze()}>Analyze</Button> },
+    { done: state.analysis?.semantics.matching_artifact_current ?? false, title: "Confirm what delivery means", text: "Choose the function that delivers the order, and your payment policy. AI suggestions count for nothing until you confirm.", action: <Link className="button" to="/setup">Open setup</Link> },
+    { done: state.runtime !== null, title: "Check the app can run", text: "Shows what StateGuard can really start and watch, not just what is configured.", action: <Button disabled={disabled} onClick={() => void actions.assessRuntime()}>Assess runtime</Button> },
+    { done: report !== null, title: "Test it", text: "Runs in the background with live progress. You can cancel at any time.", action: <Link className="button" to="/failure-lab">Open Failure Lab</Link> },
+  ];
   return (
     <div className="page">
-      <PageHeader eyebrow="Command center" title="Payment reliability, without invented certainty" actions={
-        <div className="button-row">
-          <Button variant="primary" disabled={disabled} onClick={() => void actions.analyze()}>Analyze</Button>
-          <Button disabled={disabled} onClick={() => void actions.assessRuntime()}>Assess runtime</Button>
-        </div>
-      }>
-        Recorded evidence and current analysis stay visibly separate. Nothing on this page turns AI confidence into verification authority.
+      <PageHeader title={report ? runHeadline(report.summary) : state.loading ? "Loading the latest run" : "No payments tested yet."}>
+        {report ? `Run finished ${formatDate(report.completed_at)}. These are recorded results. They do not change when your code does, so run the checks again after a fix.` : "Follow the four steps below to run your first check."}
       </PageHeader>
 
-      {state.verificationPending ? <StateMessage kind="blocked" title="Re-verification running">You can still read recorded results. Changes are disabled until it finishes.</StateMessage> : null}
+      {state.verificationPending ? <StateMessage kind="blocked" title="Verification is running">You can still read recorded results. Changes are disabled until it finishes.</StateMessage> : null}
 
-      <div className="overview-grid">
-        <Panel eyebrow="Configured project" title="Project binding">
-          {state.project ? <DefinitionList items={[
-            ["Project ID", <code>{state.project.project_id}</code>],
-            ["Application target", state.project.configured_app_target],
-            ["Configuration schema", `v${state.project.config_schema_version}`],
-            ["Runtime mode", state.project.runtime_mode],
-          ]} /> : <StateMessage kind="loading" title="Loading project">Reading the bounded project setup contract.</StateMessage>}
-          <Link className="text-link" to="/setup">Review Project Setup →</Link>
-        </Panel>
+      {report ? <ResultBar summary={report.summary} /> : null}
 
-        <Panel eyebrow="Recorded authority" title="Customer-value semantics">
-          {state.semantics?.recorded ? <>
-            <div className="split-status"><StatusBadge value={state.semantics.state ?? "UNMAPPED"} /><span className="currentness">Source currentness not checked</span></div>
-            <DefinitionList items={[
-              ["Recorded", formatDate(state.semantics.recorded_at)],
-              ["Basis", state.semantics.basis],
-              ["Selected symbol", state.semantics.selected_symbol_id ? <Fingerprint value={state.semantics.selected_symbol_id} /> : "No selected symbol"],
-              ["Bundle", state.semantics.bundle_completeness],
-            ]} />
-          </> : <StateMessage title="No recorded semantic resolution">Analyze, then explicitly resolve customer value before confirmation.</StateMessage>}
-          {state.analysis ? <div className="fresh-authority"><strong>Fresh analysis established</strong><span>{formatDate(state.analysis.generated_at)} · {state.analysis.semantics.matching_artifact_current ? "recorded semantics match current source" : "recorded semantics are not current"}</span></div> : null}
-        </Panel>
-
-        <Panel eyebrow="Current source authority" title="Analysis">
-          {state.analysis ? <>
-            <div className="metric-pair"><div><strong>{state.analysis.indexed_file_count}</strong><span>indexed files</span></div><div><strong>{state.analysis.indexed_symbol_count}</strong><span>indexed symbols</span></div></div>
-            <DefinitionList items={[
-              ["Source", state.analysis.source_completeness],
-              ["Graph", state.analysis.graph_completeness],
-              ["Source fingerprint", <Fingerprint value={state.analysis.project_source_fingerprint} />],
-              ["Graph fingerprint", <Fingerprint value={state.analysis.graph_fingerprint} />],
-            ]} />
-          </> : <StateMessage title="Analysis has not run in this session">Opening the dashboard does not inspect source. Choose Analyze to establish current project, source, graph, semantic, and applicability authority.</StateMessage>}
-        </Panel>
-
-        <Panel eyebrow="Runtime" title="Configured vs assessed">
-          <DefinitionList items={[
-            ["Configured", state.project?.runtime_configured ? state.project.runtime_mode : "No runtime configuration"],
-            ["Assessed capability", state.runtime ? state.runtime.lifecycle : "Not assessed in this session"],
-            ["Process ownership", state.runtime?.ownership ?? "Not assessed"],
-          ]} />
-          {!state.runtime ? <p className="muted">Configuration describes intent. Only an explicit runtime assessment reports capability.</p> : null}
-        </Panel>
+      <div className="overview-columns">
+        {report ? <section>
+          <h2>{failures.length ? "What broke" : "What was tested"}</h2>
+          {failures.length ? <ul className="failure-list">
+            {failures.map((check) => <li key={check.check_id}><strong>{words(check.reason)}</strong><span>{check.scenario_id} expects: {check.expected_invariant}</span></li>)}
+          </ul> : <p className="muted">Every result, including checks that did not apply, is listed in the Failure Lab.</p>}
+          <div className="button-row">
+            {failures.length ? <Link className="button button-primary" to="/explorer">See the shortest failure</Link> : null}
+            {failures.length ? <Link className="button" to="/findings">Review findings</Link> : null}
+            <Link className="button" to="/failure-lab">See every check</Link>
+          </div>
+        </section> : null}
+        <section>
+          <h2>{report ? "Test it again" : "Get started"}</h2>
+          <ol className="next-steps">
+            {steps.map((step) => <li key={step.title} className={step.done ? "done" : undefined}>
+              <div><strong>{step.title}{step.done ? <span className="step-done">Done</span> : null}</strong><p>{step.text}</p></div>
+              {step.action}
+            </li>)}
+          </ol>
+        </section>
       </div>
 
-      <Panel eyebrow="Latest recorded run" title={latest ? `Run ${latest.run_id.slice(0, 18)}…` : "No verification history"}>
-        {latest ? <>
-          <div className="result-strip">
-            {summaryRows.map(([key, label]) => <div key={key}><StatusBadge value={label.replaceAll(" ", "_")} /><strong>{latest.summary[key]}</strong></div>)}
-          </div>
-          <div className="evidence-distribution" aria-label="Evidence tier distribution">
-            {Object.entries(latest.summary.evidence_tiers).map(([tier, count]) => <div key={tier}><span>{tier.replaceAll("_", " ")}</span><strong>{count}</strong></div>)}
-          </div>
-          <div className="button-row"><Link className="button button-secondary" to="/failure-lab">Inspect run results</Link><Link className="button button-secondary" to="/findings">Review findings</Link></div>
-        </> : <StateMessage title="No recorded runs">Analyze authority and resolve required inputs before starting verification.</StateMessage>}
-      </Panel>
-
-      <Panel eyebrow="Next actions" title="Factual workflow">
-        <ol className="workflow-list">
-          <li className={state.analysis ? "done" : ""}><span>01</span><div><strong>Establish current authority</strong><p>Analyze the project explicitly; passive loading never does this.</p></div></li>
-          <li className={state.analysis?.semantics.matching_artifact_current ? "done" : ""}><span>02</span><div><strong>Resolve required semantics and policy</strong><p>Review model suggestions as non-authoritative until confirmed.</p></div></li>
-          <li className={state.runtime ? "done" : ""}><span>03</span><div><strong>Assess runtime capability</strong><p>Keep configured runtime separate from proven capability.</p></div></li>
-          <li className={latest ? "done" : ""}><span>04</span><div><strong>Run verification</strong><p>Runs in the background with live progress. You can cancel it at any time.</p></div></li>
-        </ol>
+      <Panel title="Project details" className="project-details">
+        <section>
+          <h3>Project</h3>
+          {state.project ? <DefinitionList items={[
+            ["App", <code>{state.project.configured_app_target}</code>],
+            ["Runtime mode", words(state.project.runtime_mode)],
+            ["Runtime check", state.runtime ? words(state.runtime.lifecycle) : "Not assessed in this session"],
+            ["Process owner", state.runtime ? words(state.runtime.ownership) : "Not assessed"],
+            ["Config version", `v${state.project.config_schema_version}`],
+            ["Project ID", <code>{state.project.project_id}</code>],
+          ]} /> : <StateMessage kind="loading" title="Loading project">Reading the project setup.</StateMessage>}
+        </section>
+        <section>
+          <h3>Delivery function</h3>
+          {state.semantics?.recorded ? <>
+            <DefinitionList items={[
+              ["Status", <StatusBadge value={state.semantics.state ?? "UNMAPPED"} />],
+              ["Chosen by", state.semantics.basis ? words(state.semantics.basis) : null],
+              ["Recorded", formatDate(state.semantics.recorded_at)],
+              ["Function ID", state.semantics.selected_symbol_id ? <Fingerprint value={state.semantics.selected_symbol_id} /> : "None selected"],
+              ["Code coverage", state.semantics.bundle_completeness ? words(state.semantics.bundle_completeness.replace("BUNDLE_", "")) : null],
+            ]} />
+            <p className="muted">{state.analysis
+              ? state.analysis.semantics.matching_artifact_current ? "Matches the current code." : "The code has changed since this was confirmed."
+              : "Not compared with the current code. Analyze to check."}</p>
+          </> : <StateMessage title="Not chosen yet">Analyze the project, then choose the delivery function in Project Setup.</StateMessage>}
+        </section>
+        <section>
+          <h3>Current code</h3>
+          {state.analysis ? <DefinitionList items={[
+            ["Analyzed", formatDate(state.analysis.generated_at)],
+            ["Files", state.analysis.indexed_file_count],
+            ["Symbols found", state.analysis.indexed_symbol_count],
+            ["Source", words(state.analysis.source_completeness)],
+            ["Graph", words(state.analysis.graph_completeness)],
+            ["Source fingerprint", <Fingerprint value={state.analysis.project_source_fingerprint} />],
+            ["Graph fingerprint", <Fingerprint value={state.analysis.graph_fingerprint} />],
+          ]} /> : <StateMessage title="Not analyzed in this session">Choose Analyze to read the code as it is now.</StateMessage>}
+        </section>
       </Panel>
     </div>
   );
+}
+
+function ResultBar({ summary }: { summary: RunSummary }) {
+  const present = RESULTS.filter(([key]) => summary[key] > 0);
+  return <div className="result-bar">
+    <div className="result-track" aria-hidden="true">{present.map(([key]) => <span key={key} className={`result-${key}`} style={{ flexGrow: summary[key] }} />)}</div>
+    <ul>{present.map(([key, label]) => <li key={key}><i className={`result-${key}`} aria-hidden="true" /><strong>{summary[key]}</strong> {words(label).toLowerCase()}</li>)}</ul>
+    {summary.evidence_tiers.e3_dynamic_verified + summary.evidence_tiers.e4_razorpay_grounded > 0 ? <p className="muted">{summary.evidence_tiers.e3_dynamic_verified + summary.evidence_tiers.e4_razorpay_grounded} of these were seen happening in the running app{summary.evidence_tiers.e4_razorpay_grounded ? `, and ${summary.evidence_tiers.e4_razorpay_grounded} also matched a real Test Mode payment` : ""}.</p> : null}
+  </div>;
 }

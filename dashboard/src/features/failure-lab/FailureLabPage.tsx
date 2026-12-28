@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useDashboardActions, useDashboardState, useReadDisabled, useServerActionDisabled } from "../../app/state";
 import type { ApplicabilityScenario, RunCheck } from "../../api/contracts";
 import { JobPanel } from "../../components/JobPanel";
-import { Button, Dialog, EvidenceBadge, PageHeader, Panel, StateMessage, StatusBadge, formatDate } from "../../components/ui";
+import { Button, Dialog, EvidenceBadge, Field, PageHeader, Panel, StateMessage, StatusBadge, runLabel, words } from "../../components/ui";
 import { RunComparisonPanel } from "./RunComparisonPanel";
 
 const catalog = [
@@ -34,34 +34,31 @@ export function FailureLabPage() {
   const selectedCatalog = catalog.find(([id]) => id === openScenario);
   return (
     <div className="page">
-      <PageHeader eyebrow="Deterministic scenario runner" title="Failure Lab" actions={<div className="button-row"><Button disabled={disabled} onClick={() => void actions.analyzeApplicability()}>Analyze applicability</Button><Button variant="primary" disabled={disabled} onClick={() => void actions.runVerification()}>Run verification</Button></div>}>
-        {catalog.length} named scenarios, each run against the real merchant app. Checking what applies now never rewrites a recorded result.
+      <PageHeader title="Failure Lab" actions={<div className="button-row"><Button disabled={disabled} onClick={() => void actions.analyzeApplicability()}>Check what applies</Button><Button variant="primary" disabled={disabled} onClick={() => void actions.runVerification()}>Run verification</Button></div>}>
+        {catalog.length} ways a payment can go wrong, each tried against your real app. Checking what applies now never changes a recorded result.
       </PageHeader>
-      {state.verificationPending ? <StateMessage kind="blocked" title="Re-verification running">Recorded evidence stays available while it runs.</StateMessage> : null}
+      {state.verificationPending ? <StateMessage kind="blocked" title="Verification is running">Recorded results stay available while it runs.</StateMessage> : null}
       <JobPanel kind="VERIFY" />
       <Panel className="run-toolbar">
-        <div><p className="eyebrow">Recorded run</p><strong>{state.selectedReport ? formatDate(state.selectedReport.completed_at) : "No run selected"}</strong></div>
-        <label><span>History</span><select disabled={readDisabled || state.runs.length === 0} value={state.selectedRunId ?? ""} onChange={(event) => void actions.selectRun(event.target.value)}><option value="" disabled>Select a run</option>{state.runs.map((run) => <option key={run.run_id} value={run.run_id}>{formatDate(run.completed_at)} · {run.finding_count} findings</option>)}</select></label>
+        <Field label="Recorded run"><select disabled={readDisabled || state.runs.length === 0} value={state.selectedRunId ?? ""} onChange={(event) => void actions.selectRun(event.target.value)}><option value="" disabled>{state.runs.length ? "Select a run" : "No runs yet"}</option>{state.runs.map((run) => <option key={run.run_id} value={run.run_id}>{runLabel(run)}</option>)}</select></Field>
+        <RunComparisonPanel />
       </Panel>
-      <RunComparisonPanel />
-      {!state.applicability ? <StateMessage title="Current applicability not analyzed">Choose Analyze applicability to establish current source, graph, semantic, and policy authority. Historical run results below, if present, remain recorded evidence.</StateMessage> : null}
-      <div className="scenario-grid">
+      <div className="check-table" role="table" aria-label="Payment checks">
+        <div className="check-row check-head" role="row"><span role="columnheader">Check</span><span role="columnheader">What must hold</span><span role="columnheader">Applies now</span><span role="columnheader">Recorded result</span><span role="columnheader" className="sr-only">Details</span></div>
         {catalog.map(([id, title, description]) => {
           const applicability = applicabilityByScenario.get(id);
           const checks = checksByScenario.get(id) ?? [];
-          return <article className="scenario-card" key={id}>
-            <div className="scenario-card-head"><span>{id}</span>{applicability ? <StatusBadge value={applicability.state} /> : <span className="badge badge-neutral">NOT ANALYZED</span>}</div>
-            <h2>{title}</h2><p>{description}</p>
-            <div className="authority-separator"><span>Current applicability</span><span>Recorded result</span></div>
-            <div className="scenario-outcomes">
-              <div>{applicability ? <><StatusBadge value={applicability.state} /><small>{applicability.instances.length} instance{applicability.instances.length === 1 ? "" : "s"}</small></> : <span className="muted">Not established</span>}</div>
-              <div>{checks.length ? checks.map((check) => <span className="check-result" key={check.check_id}><StatusBadge value={check.result} /><EvidenceBadge value={check.evidence_tier} /></span>) : <span className="muted">No selected run evidence</span>}</div>
-            </div>
-            <Button variant="quiet" onClick={() => setOpenScenario(id)}>Inspect scenario</Button>
-          </article>;
+          const failed = checks.some((check) => check.result === "VERIFIED FAIL");
+          return <div className={`check-row${failed ? " check-failed" : ""}`} role="row" key={id}>
+            <span role="cell" className="check-id">{id}</span>
+            <div role="cell" className="check-name"><h2>{title}</h2><p>{description}</p></div>
+            <div role="cell" className="check-applies">{applicability ? <><StatusBadge value={applicability.state} />{applicability.instances.length > 1 ? <small>{applicability.instances.length} places</small> : null}</> : <span className="muted">Not checked</span>}</div>
+            <div role="cell" className="check-results">{checks.length ? checks.map((check) => <span className="check-result" key={check.check_id}><StatusBadge value={check.result} /><EvidenceBadge value={check.evidence_tier} /></span>) : <span className="muted">No result in this run</span>}</div>
+            <div role="cell"><Button variant="quiet" aria-label={`Details of ${id} ${title}`} onClick={() => setOpenScenario(id)}>Details</Button></div>
+          </div>;
         })}
       </div>
-      {openScenario && selectedCatalog ? <Dialog title={`${selectedCatalog[0]} · ${selectedCatalog[1]}`} onClose={() => setOpenScenario(null)}>
+      {openScenario && selectedCatalog ? <Dialog title={`${selectedCatalog[0]} ${selectedCatalog[1]}`} onClose={() => setOpenScenario(null)}>
         <p>{selectedCatalog[2]}</p>
         <ScenarioDetail applicability={applicabilityByScenario.get(openScenario)} checks={checksByScenario.get(openScenario) ?? []} />
       </Dialog> : null}
@@ -71,7 +68,7 @@ export function FailureLabPage() {
 
 function ScenarioDetail({ applicability, checks }: { applicability?: ApplicabilityScenario; checks: RunCheck[] }) {
   return <div className="scenario-detail">
-    <section><p className="eyebrow">Current applicability</p>{applicability ? applicability.instances.map((instance) => <div className="assertion-group" key={instance.instance_id}><StatusBadge value={instance.state} /><code>{instance.instance_id}</code>{instance.assertions.map((assertion) => <div key={assertion.assertion_id}><strong>{assertion.key.replaceAll("_", " ")}</strong><StatusBadge value={assertion.state} /><ul>{assertion.reasons.map((reason, index) => <li key={`${reason.code}-${index}`}>{reason.code.replaceAll("_", " ")}</li>)}</ul></div>)}</div>) : <p className="muted">Not analyzed in this session.</p>}</section>
-    <section><p className="eyebrow">Selected recorded run</p>{checks.length ? checks.map((check) => <div className="assertion-group" key={check.check_id}><div className="button-row"><StatusBadge value={check.result} /><EvidenceBadge value={check.evidence_tier} /></div>{String(check.evidence_tier).replaceAll("_", " ") === "E4 RAZORPAY GROUNDED" ? <p><strong>TEST MODE RESOURCE PROFILE GROUNDED</strong> · not webhook-delivery evidence</p> : null}<strong>{check.expected_invariant}</strong><p>{check.reason.replaceAll("_", " ")}</p><code>{check.check_id}</code></div>) : <p className="muted">No recorded check for this scenario.</p>}</section>
+    <section><h3>Applies now</h3>{applicability ? applicability.instances.map((instance) => <div className="assertion-group" key={instance.instance_id}><StatusBadge value={instance.state} />{instance.assertions.map((assertion) => <div key={assertion.assertion_id}><strong>{words(assertion.key)}</strong><StatusBadge value={assertion.state} /><ul>{assertion.reasons.map((reason, index) => <li key={`${reason.code}-${index}`}>{words(reason.code)}</li>)}</ul></div>)}<code>{instance.instance_id}</code></div>) : <p className="muted">Not checked in this session. Choose Check what applies to compare it with the current code.</p>}</section>
+    <section><h3>Recorded result</h3>{checks.length ? checks.map((check) => <div className="assertion-group" key={check.check_id}><span className="check-result"><StatusBadge value={check.result} /><EvidenceBadge value={check.evidence_tier} /></span><strong>{check.expected_invariant}</strong><p>{words(check.reason)}.</p>{String(check.evidence_tier).replaceAll("_", " ") === "E4 RAZORPAY GROUNDED" ? <p><strong>Matched a Test Mode payment.</strong> This is not evidence that Razorpay delivered a webhook.</p> : null}<code>{check.check_id}</code></div>) : <p className="muted">This run has no result for this check.</p>}</section>
   </div>;
 }

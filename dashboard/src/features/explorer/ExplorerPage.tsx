@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 
+import { RECORDED } from "../../api/recorded";
 import { useDashboardActions, useDashboardState, useReadDisabled, useServerActionDisabled } from "../../app/state";
 import type { ExplorationRun, SequenceTrial } from "../../api/contracts";
 import { JobPanel } from "../../components/JobPanel";
 import { Button, Field, PageHeader, Panel, StateMessage, StatusBadge, formatDate } from "../../components/ui";
-import { Replay, StepChain } from "../replay/Replay";
-import { stepLabel, verdictSentence } from "../replay/model";
+import { Replay } from "../replay/Replay";
+import { sequenceLabel, stepLabel, verdictSentence } from "../replay/model";
 
 const OUTCOMES: Record<ExplorationRun["outcome"], string> = {
   COUNTEREXAMPLE_FOUND: "Broken",
@@ -42,29 +43,26 @@ export function ExplorerPage() {
   }, [loading, explorations, actions]);
 
   return <div className="page">
-    <PageHeader eyebrow="Shortest-first search" title="Sequence Explorer">
-      Tries every order of webhooks, callbacks, retries, crashes and overlaps up to the depth you choose. The first failure it finds is the shortest one.
+    <PageHeader title="Sequence Explorer">
+      Tries webhooks, browser callbacks, retries, crashes and overlaps in every order, shortest first. The first failure it finds is the shortest one.
     </PageHeader>
-    <Panel>
-      <form className="explore-form" onSubmit={(event) => {
+    <Panel className="explore-controls">
+      {RECORDED ? null : <form className="explore-form" onSubmit={(event) => {
         event.preventDefault();
         void actions.startExploration({ max_depth: depth, budget_seconds: budget, keep_going: keepGoing });
       }}>
-        <Field label="Depth (deliveries per payment)"><select value={depth} onChange={(event) => setDepth(Number(event.target.value))}>{[1, 2, 3, 4, 5, 6].map((value) => <option key={value} value={value}>{value}</option>)}</select></Field>
+        <Field label="Most deliveries per payment"><select value={depth} onChange={(event) => setDepth(Number(event.target.value))}>{[1, 2, 3, 4, 5, 6].map((value) => <option key={value} value={value}>{value}</option>)}</select></Field>
         <Field label="Time budget (seconds)"><input type="number" min={1} max={3600} required value={budget} onChange={(event) => setBudget(Number(event.target.value))} /></Field>
         <label className="check-field"><input type="checkbox" checked={keepGoing} onChange={(event) => setKeepGoing(event.target.checked)} />Keep going after the first failure</label>
         <Button variant="primary" type="submit" disabled={disabled}>Explore</Button>
-      </form>
+      </form>}
+    {explorations?.length ? <Field label="Recorded searches"><select disabled={readDisabled} value={exploration?.run_id ?? ""} onChange={(event) => void actions.selectExploration(event.target.value)}>
+        <option value="" disabled>Select an exploration</option>
+        {explorations.map((item) => <option key={item.run_id} value={item.run_id}>{OUTCOMES[item.outcome]}, {item.tried_count} of {item.planned_count} sequences, {formatDate(item.completed_at)}</option>)}
+      </select></Field> : null}
     </Panel>
     <JobPanel kind="EXPLORE" />
-    {explorations?.length ? <Panel className="run-toolbar">
-      <div><p className="eyebrow">Recorded exploration</p><strong>{exploration ? formatDate(exploration.completed_at) : "None selected"}</strong></div>
-      <label><span>History</span><select disabled={readDisabled} value={exploration?.run_id ?? ""} onChange={(event) => void actions.selectExploration(event.target.value)}>
-        <option value="" disabled>Select an exploration</option>
-        {explorations.map((item) => <option key={item.run_id} value={item.run_id}>{formatDate(item.completed_at)} · {OUTCOMES[item.outcome]} · {item.tried_count} of {item.planned_count} sequences</option>)}
-      </select></label>
-    </Panel> : null}
-    {explorations?.length === 0 && state.job?.state !== "RUNNING" ? <StateMessage title="No explorations yet">Confirm the fulfilment function and payment policy in Project Setup, then choose Explore.</StateMessage> : null}
+    {explorations?.length === 0 && state.job?.state !== "RUNNING" ? <StateMessage title="No explorations yet">Confirm the delivery function and payment policy in Project Setup, then choose Explore.</StateMessage> : null}
     {exploration ? <ExplorationResult key={exploration.run_id} run={exploration} /> : null}
   </div>;
 }
@@ -76,12 +74,12 @@ function ExplorationResult({ run }: { run: ExplorationRun }) {
   const counterexample = run.counterexamples.find((item) => item.trial_ordinal === ordinal);
   return <>
     <Outcome run={run} />
-    {run.counterexamples.length > 1 ? <div className="button-row counterexample-tabs">{run.counterexamples.map((item) => <Button key={item.trial_ordinal} aria-pressed={item.trial_ordinal === ordinal} onClick={() => setOrdinal(item.trial_ordinal)}>
-      {item.violation === "LOST_VALUE" ? "Value lost" : "Value duplicated"}
-    </Button>)}</div> : null}
-    {trial ? <Panel eyebrow={counterexample ? (counterexample.shortest_proven ? "Shortest failing sequence" : "Failing sequence") : `Sequence ${trial.ordinal}`}>
-      <StepChain steps={trial.steps} />
-      <Replay key={trial.ordinal} trial={trial} excerpts={sources?.run_id === run.run_id ? sources.excerpts : []} />
+    {run.counterexamples.length > 1 ? <div className="segmented" role="group" aria-label="Failures found">{run.counterexamples.map((item) => <button key={item.trial_ordinal} aria-pressed={item.trial_ordinal === ordinal} onClick={() => setOrdinal(item.trial_ordinal)}>
+      {item.violation === "LOST_VALUE" ? "Nothing delivered" : `Delivered ${item.delivered_count} times`}
+    </button>)}</div> : null}
+    {trial ? <Panel className="replay-panel" title={counterexample ? (counterexample.shortest_proven ? "Shortest failing sequence" : "Failing sequence") : `Sequence ${trial.ordinal}`}>
+      <p className="step-chain">{sequenceLabel(trial.steps)}</p>
+      <Replay key={trial.ordinal} trial={trial} headline={trial.ordinal === run.counterexamples[0]?.trial_ordinal} excerpts={sources?.run_id === run.run_id ? sources.excerpts : []} />
     </Panel> : null}
     <TrialList trials={run.trials} selected={ordinal} onSelect={setOrdinal} />
   </>;
@@ -91,7 +89,7 @@ function Outcome({ run }: { run: ExplorationRun }) {
   const first = run.trials.find((item) => item.ordinal === run.counterexamples[0]?.trial_ordinal);
   const missed = run.trials.filter((item) => item.state === "NOT_REALIZED").length;
   const unproven = run.trials.filter((item) => item.state === "UNVERIFIED").length;
-  return <Panel className={`exploration-outcome outcome-${run.outcome.toLowerCase()}`}>
+  return <section className={`exploration-outcome outcome-${run.outcome.toLowerCase()}`}>
     <h2>{first
       ? verdictSentence(first)
       : run.outcome === "NO_FAILURE_FOUND"
@@ -105,15 +103,15 @@ function Outcome({ run }: { run: ExplorationRun }) {
     </p>
     {run.excluded_steps.length ? <ul className="muted">{run.excluded_steps.map((item) => <li key={item.step}>{stepLabel(item.step)} was left out: {EXCLUSIONS[item.reason] ?? item.reason}.</li>)}</ul> : null}
     {run.unexplored_webhook_paths.length ? <p className="muted">Not explored: {run.unexplored_webhook_paths.join(", ")}</p> : null}
-  </Panel>;
+  </section>;
 }
 
 function TrialList({ trials, selected, onSelect }: { trials: SequenceTrial[]; selected: number; onSelect(ordinal: number): void }) {
-  return <Panel eyebrow="Every sequence tried" title={`${trials.length} sequences, shortest first`}>
+  return <Panel title={`All ${trials.length} sequences tried, shortest first`}>
     <ol className="trial-list">{trials.map((trial) => <li key={trial.ordinal}>
       <button aria-pressed={trial.ordinal === selected} onClick={() => onSelect(trial.ordinal)}>
         <span>{trial.ordinal}</span>
-        <strong>{trial.steps.map(stepLabel).join(" → ")}</strong>
+        <strong>{sequenceLabel(trial.steps)}</strong>
         <StatusBadge value={trial.state === "NOT_REALIZED" ? "NOT REACHED" : trial.result} />
       </button>
     </li>)}</ol>

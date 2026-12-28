@@ -300,7 +300,9 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
           api.runs(),
           api.jobs(),
         ]);
-        const report = runList.runs.length > 0 ? await api.latestRun() : null;
+        // The recorded demo opens every page on the same broken version the explorer shows.
+        const broken = RECORDED ? runList.runs.find((run) => run.summary.verified_fail > 0) : undefined;
+        const report = broken ? await api.runReport(broken.run_id) : runList.runs.length > 0 ? await api.latestRun() : null;
         if (current) dispatch({ type: "startup_ok", project, semantics, runs: runList.runs, report, job: jobList.jobs.find((item) => item.state === "RUNNING") ?? null });
       } catch (error) {
         if (current) dispatch({ type: "startup_error", message: errorMessage(error) });

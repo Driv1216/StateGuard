@@ -1,64 +1,54 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { RECORDED } from "../api/recorded";
 import { jobTitle, useDashboardState } from "./state";
 
 const nav = [
-  ["/", "Overview", "01"],
-  ["/graph", "Safety Graph", "02"],
-  ["/failure-lab", "Failure Lab", "03"],
-  ["/explorer", "Sequence Explorer", "04"],
-  ["/findings", "Findings", "05"],
-  ["/setup", "Project Setup", "06"],
+  ["/", "Overview"],
+  ["/explorer", "Sequence Explorer"],
+  ["/failure-lab", "Failure Lab"],
+  ["/findings", "Findings"],
+  ["/graph", "Safety Graph"],
+  ["/setup", "Project Setup"],
 ] as const;
 
 export function Shell() {
   const state = useDashboardState();
+  const { pathname } = useLocation();
+  const menu = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // On a phone the menu scrolls sideways, so keep the current page in sight.
+    const link = menu.current?.querySelector<HTMLElement>(".active");
+    if (menu.current && link) menu.current.scrollLeft = link.offsetLeft - menu.current.offsetLeft - 40;
+  }, [pathname]);
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <aside className="sidebar">
+      <header className="topbar">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">SG</span>
-          <div><strong>StateGuard</strong><span>Payment reliability</span></div>
+          <span className="brand-mark" aria-hidden="true" />
+          <strong>StateGuard</strong>
         </div>
-        <nav aria-label="Primary navigation">
-          {nav.map(([to, label, number]) => (
-            <NavLink key={to} to={to} end={to === "/"}>
-              <span aria-hidden="true">{number}</span>{label}
-            </NavLink>
-          ))}
+        <nav ref={menu} aria-label="Primary navigation">
+          {nav.map(([to, label]) => <NavLink key={to} to={to} end={to === "/"}>{label}</NavLink>)}
         </nav>
-        <div className="sidebar-foot">
-          <span className="connection-dot" aria-hidden="true" />
-          {RECORDED
-            ? <div><strong>Recorded demo</strong><span>Read only</span></div>
-            : <div><strong>Local control</strong><span>Same-origin /api/v1</span></div>}
-        </div>
-      </aside>
-      <div className="workspace">
-        <header className="topbar">
-          <div className="project-crumb">
-            <span>Project</span>
-            <strong>{state.project?.project_id ?? "Loading…"}</strong>
+        {state.verificationPending || state.job?.state === "RUNNING" ? (
+          <div className="activity activity-running" role="status">
+            {state.job?.state === "RUNNING" ? jobTitle(state.job.request) : "Verification"} running
           </div>
-          {state.verificationPending || state.job?.state === "RUNNING" ? (
-            <div className="verification-indicator" role="status">
-              <span aria-hidden="true" /> {state.job?.state === "RUNNING" ? jobTitle(state.job.request) : "Verification"} running
-            </div>
-          ) : state.busyAction ? (
-            <div className="busy-indicator" role="status">{state.busyAction}</div>
-          ) : (
-            <div className="ready-indicator">Dashboard ready</div>
-          )}
-        </header>
-        <main id="main-content" tabIndex={-1}>
-          {RECORDED ? <p className="recorded-banner">Recorded from real StateGuard runs, so nothing runs on this page. The history shows one ticketing app three times: with its bug, after a fix that looks right, and after a fix that holds. <a href="https://github.com/Driv1216/StateGuard">Run it yourself</a></p> : null}
-          {state.startupError ? <div className="global-error" role="alert">{state.startupError}</div> : null}
-          {state.actionError ? <div className="global-error" role="alert">{state.actionError}</div> : null}
-          <Outlet />
-        </main>
-      </div>
+        ) : state.busyAction ? (
+          <div className="activity" role="status">{state.busyAction}</div>
+        ) : (
+          <div className="activity">{RECORDED ? "Read only" : "Running on this machine"}</div>
+        )}
+      </header>
+      {RECORDED ? <p className="recorded-banner">This demo replays real StateGuard runs of a small ticket shop, so nothing runs here. Use the menus of recorded runs to compare the shop with its original bug, after a fix that looked right, and after one that holds. <a href="https://github.com/Driv1216/StateGuard">Run it yourself</a></p> : null}
+      <main id="main-content" tabIndex={-1}>
+        {state.startupError ? <div className="global-error" role="alert">{state.startupError}</div> : null}
+        {state.actionError ? <div className="global-error" role="alert">{state.actionError}</div> : null}
+        <Outlet />
+      </main>
       <div className="sr-only" aria-live="polite" aria-atomic="true">{state.announcement}</div>
     </div>
   );

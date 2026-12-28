@@ -1,12 +1,11 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
-import type { ApplicabilityState, EvidenceTier, ResultState } from "../api/contracts";
+import type { ApplicabilityState, EvidenceTier, ResultState, RunListItem } from "../api/contracts";
 
-export function PageHeader({ eyebrow, title, children, actions }: { eyebrow: string; title: string; children: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
   return (
     <header className="page-header">
       <div>
-        <p className="eyebrow">{eyebrow}</p>
         <h1>{title}</h1>
         <div className="page-intro">{children}</div>
       </div>
@@ -15,14 +14,12 @@ export function PageHeader({ eyebrow, title, children, actions }: { eyebrow: str
   );
 }
 
-export function Panel({ title, eyebrow, children, className = "" }: { title?: string; eyebrow?: string; children: ReactNode; className?: string }) {
-  return (
-    <section className={`panel ${className}`.trim()}>
-      {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
-      {title ? <h2>{title}</h2> : null}
-      {children}
-    </section>
-  );
+/** A sheet of content. With an aside, the heading and explanation sit beside the content. */
+export function Panel({ title, aside, children, className = "" }: { title?: string; aside?: ReactNode; children: ReactNode; className?: string }) {
+  const heading = title ? <h2>{title}</h2> : null;
+  return aside !== undefined
+    ? <section className={`panel panel-split ${className}`.trim()}><div className="panel-aside">{heading}{aside}</div><div className="panel-body">{children}</div></section>
+    : <section className={`panel ${className}`.trim()}>{heading}{children}</section>;
 }
 
 export function StateMessage({ kind = "empty", title, children }: { kind?: "loading" | "empty" | "blocked" | "error"; title: string; children: ReactNode }) {
@@ -34,22 +31,42 @@ export function StateMessage({ kind = "empty", title, children }: { kind?: "load
   );
 }
 
+const KEEP_CASE = /^(SG|AI|HTTP|E[0-4])$/;
+
+/** Turns a contract name such as VERIFIED_FAIL into words, without changing which word it is. */
+export function words(value: string): string {
+  const text = value.replaceAll("_", " ").split(" ")
+    .map((word) => (word === "RAZORPAY" ? "Razorpay" : KEEP_CASE.test(word) ? word : word.toLowerCase()))
+    .join(" ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Softens constants inside a backend label. Function names and routes stay exactly as they are. */
+export function plainLabel(label: string): string {
+  return label.replace(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g, (constant, offset) => (offset === 0 ? words(constant) : words(constant).toLowerCase()));
+}
+
 export function StatusBadge({ value }: { value: ResultState | ApplicabilityState | string }) {
   const tone =
     value === "VERIFIED FAIL"
       ? "critical"
       : value === "VERIFIED PASS"
         ? "positive"
-        : value === "STATIC WARNING"
+        : value === "STATIC WARNING" || value === "UNVERIFIED"
           ? "warning"
-          : value === "NEEDS INPUT" || value === "INDETERMINATE"
+          : value === "NEEDS INPUT" || value === "NEEDS_INPUT" || value === "INDETERMINATE"
             ? "attention"
             : "neutral";
-  return <span className={`badge badge-${tone}`}>{value.replaceAll("_", " ")}</span>;
+  return <span className={`badge badge-${tone}`}>{words(value)}</span>;
 }
 
 export function EvidenceBadge({ value }: { value: EvidenceTier | null }) {
-  return <span className="badge badge-evidence">{value ? value.replaceAll("_", " ") : "NO EVIDENCE TIER"}</span>;
+  return <span className="evidence">{value ? words(value) : "No evidence tier"}</span>;
+}
+
+export function runLabel(run: RunListItem): string {
+  const { verified_fail: failed, verified_pass: passed } = run.summary;
+  return `${formatDate(run.completed_at)}, ${failed} failed, ${passed} passed`;
 }
 
 export function DefinitionList({ items }: { items: Array<[string, ReactNode]> }) {

@@ -60,4 +60,24 @@ describe("replay of recorded counterexamples", () => {
     render(<MemoryRouter><Replay trial={failing("LOST_VALUE")} excerpts={stale} /></MemoryRouter>);
     expect(screen.getByText(/file has changed since the run/)).toBeInTheDocument();
   });
+
+  it("marks a repeated call red only when the failure was proven", () => {
+    const failed = failing("DUPLICATE_VALUE");
+    const { unmount } = render(<MemoryRouter><Replay trial={failed} excerpts={[]} /></MemoryRouter>);
+    expect(screen.getByRole("img", { name: /finished 2 times/ })).toBeInTheDocument();
+    expect(document.querySelectorAll(".stub-surplus")).toHaveLength(1);
+    unmount();
+
+    render(<MemoryRouter><Replay trial={{ ...failed, state: "PASSED", result: "VERIFIED PASS" }} excerpts={[]} /></MemoryRouter>);
+    expect(document.querySelectorAll(".stub-extra")).toHaveLength(1);
+    expect(document.querySelectorAll(".stub-surplus")).toHaveLength(0);
+  });
+
+  it("calls a payment lost only at the end of the sequence", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><Replay trial={failing("LOST_VALUE")} excerpts={[]} /></MemoryRouter>);
+    expect(screen.getByText("Nothing")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Previous observation" }));
+    expect(screen.getByText("Not yet")).toBeInTheDocument();
+  });
 });

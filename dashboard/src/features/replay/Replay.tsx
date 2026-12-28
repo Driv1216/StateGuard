@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import type { SequenceTrial, SourceExcerpt } from "../../api/contracts";
-import { Button, Panel, StatusBadge } from "../../components/ui";
+import { Button, StatusBadge, plainLabel } from "../../components/ui";
 import {
   LANES,
   LANE_LABELS,
@@ -10,13 +10,13 @@ import {
   buildFrames,
   decisiveFrame,
   formatElapsed,
-  stepLabel,
   verdictSentence,
 } from "./model";
 
 const PLAY_INTERVAL_MS = 700;
 
-export function Replay({ trial, excerpts }: { trial: SequenceTrial; excerpts: SourceExcerpt[] }) {
+/** `headline` means the page already states this verdict, so the replay does not repeat it. */
+export function Replay({ trial, excerpts, headline = false }: { trial: SequenceTrial; excerpts: SourceExcerpt[]; headline?: boolean }) {
   const frames = useMemo(() => buildFrames(trial), [trial]);
   const [index, setIndex] = useState(() => decisiveFrame(frames));
   const [playing, setPlaying] = useState(false);
@@ -44,10 +44,11 @@ export function Replay({ trial, excerpts }: { trial: SequenceTrial; excerpts: So
   };
 
   return <div className="replay">
+    <Tally trial={trial} returned={frame.returned} ended={index === last} />
     <div className="replay-controls">
       <Button onClick={toggle}>{playing ? "Pause" : "Play"}</Button>
-      <Button aria-label="Previous observation" disabled={index === 0} onClick={() => move(index - 1)}>←</Button>
-      <Button aria-label="Next observation" disabled={index === last} onClick={() => move(index + 1)}>→</Button>
+      <Button aria-label="Previous observation" disabled={index === 0} onClick={() => move(index - 1)}>Back</Button>
+      <Button aria-label="Next observation" disabled={index === last} onClick={() => move(index + 1)}>Next</Button>
       <input
         type="range"
         min={0}
@@ -57,17 +58,17 @@ export function Replay({ trial, excerpts }: { trial: SequenceTrial; excerpts: So
         aria-valuetext={`${index + 1} of ${frames.length}: ${frame.label}`}
         onChange={(event) => move(Number(event.target.value))}
       />
-      <span className="replay-position">{index + 1} / {frames.length} · {formatElapsed(frame.event.at_us)}</span>
+      <span className="replay-position">{index + 1} of {frames.length}, {formatElapsed(frame.event.at_us)}</span>
     </div>
     <div className="replay-layout">
       <Timeline frames={frames} index={index} onSelect={move} />
       <div className="replay-side">
         <div className={`replay-verdict verdict-${trial.state.toLowerCase()}`}>
           <StatusBadge value={trial.result} />
-          <p>{verdictSentence(trial)}</p>
+          {headline ? null : <p>{verdictSentence(trial)}</p>}
           <small>
-            Fulfilment has returned {frame.returned} {frame.returned === 1 ? "time" : "times"} at this point.
-            {trial.outcome?.measure === "EFFECT_PROBE" ? " The verdict uses the merchant's own effect count." : ""}
+            The delivery function has finished {frame.returned} {frame.returned === 1 ? "time" : "times"} at this point.
+            {trial.outcome?.measure === "EFFECT_PROBE" ? " The verdict uses the app's own count of deliveries." : ""}
           </small>
         </div>
         <SourcePanel frame={frame} frames={frames} excerpts={excerpts} />
@@ -76,8 +77,33 @@ export function Replay({ trial, excerpts }: { trial: SequenceTrial; excerpts: So
   </div>;
 }
 
+/**
+ * One payment against what was handed over for it, up to the current moment. Red marks only a
+ * proven failure: a repeated call that the merchant safely ignored is not one.
+ */
+function Tally({ trial, returned, ended }: { trial: SequenceTrial; returned: number; ended: boolean }) {
+  const failed = trial.state === "FAILED";
+  const lost = failed && ended && returned === 0;
+  const summary = lost
+    ? "One payment, and fulfilment never finished."
+    : `One payment. Fulfilment finished ${returned} ${returned === 1 ? "time" : "times"} so far.`;
+  return <div className="tally" role="img" aria-label={summary}>
+    <span className="tally-label">Paid</span>
+    <span className="stub stub-paid">1 payment</span>
+    <span className="tally-label">Fulfilled</span>
+    <span className="stub-stack">
+      {returned === 0 ? <span className={`stub stub-empty${lost ? " stub-lost" : ""}`}>{lost ? "Nothing" : "Not yet"}</span> : null}
+      {Array.from({ length: returned }, (_, position) => <span key={position} className={`stub${position === 0 ? "" : failed ? " stub-extra stub-surplus" : " stub-extra"}`}>
+        {position === 0 ? "1st time" : position === 1 ? "2nd time" : `${position + 1} times`}
+      </span>)}
+    </span>
+  </div>;
+}
+
 function Timeline({ frames, index, onSelect }: { frames: ReplayFrame[]; index: number; onSelect(index: number): void }) {
   const list = useRef<HTMLOListElement>(null);
+  // Lanes nothing touched would only push the ones that matter apart.
+  const lanes = LANES.filter((lane) => frames.some((frame) => frame.from === lane || frame.to === lane));
   useEffect(() => {
     // Scroll only the list. scrollIntoView would also move the page.
     const box = list.current;
@@ -87,14 +113,14 @@ function Timeline({ frames, index, onSelect }: { frames: ReplayFrame[]; index: n
     if (top < box.scrollTop) box.scrollTop = top;
     else if (top + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + row.offsetHeight - box.clientHeight;
   }, [index]);
-  return <div className="replay-timeline">
+  return <div className="replay-timeline" style={{ "--lanes": lanes.length } as CSSProperties}>
     <div className="replay-lanes replay-lane-heads" aria-hidden="true">
-      <span />{LANES.map((lane) => <strong key={lane}>{LANE_LABELS[lane]}</strong>)}
+      <span />{lanes.map((lane) => <strong key={lane}>{LANE_LABELS[lane]}</strong>)}
     </div>
     <ol ref={list} className="replay-rows">
       {frames.map((frame, position) => {
-        const from = LANES.indexOf(frame.from);
-        const to = LANES.indexOf(frame.to);
+        const from = lanes.indexOf(frame.from);
+        const to = lanes.indexOf(frame.to);
         const route = from === to ? LANE_LABELS[frame.from] : `${LANE_LABELS[frame.from]} to ${LANE_LABELS[frame.to]}`;
         const direction = from === to ? "point" : from < to ? "right" : "left";
         return <li key={position}>
@@ -107,7 +133,7 @@ function Timeline({ frames, index, onSelect }: { frames: ReplayFrame[]; index: n
             <time>{formatElapsed(frame.event.at_us)}</time>
             <span
               className={`replay-mark mark-${direction} mark-${frame.tone}`}
-              style={{ gridColumn: `${Math.min(from, to) + 2} / ${Math.max(from, to) + 3}` }}
+              style={{ gridColumn: `${Math.min(from, to) + 2} / ${Math.max(from, to) + 3}`, "--span": Math.abs(from - to) + 1 } as CSSProperties}
             ><span>{frame.label}</span></span>
           </button>
         </li>;
@@ -121,9 +147,10 @@ function SourcePanel({ frame, frames, excerpts }: { frame: ReplayFrame; frames: 
   const visited = [...new Set(frames.map((item) => item.event.graph_node_id))];
   const byNode = new Map(excerpts.map((item) => [item.graph_node_id, item]));
   const excerpt = byNode.get(nodeId);
-  return <Panel eyebrow="Safety Graph and source" className="replay-source">
+  return <section className="replay-source">
+    <h3>Code at this moment</h3>
     <ul className="replay-nodes" aria-label="Safety Graph nodes in this sequence">
-      {visited.map((id) => <li key={id} aria-current={id === nodeId ? "true" : undefined}>{byNode.get(id)?.label ?? id}</li>)}
+      {visited.map((id) => <li key={id} aria-current={id === nodeId ? "true" : undefined}>{plainLabel(byNode.get(id)?.label ?? id)}</li>)}
     </ul>
     {excerpt ? <>
       <p className="replay-location"><code>{excerpt.path}:{excerpt.line_start}</code><Link to={`/graph#${nodeId}`}>Open in Safety Graph</Link></p>
@@ -135,9 +162,5 @@ function SourcePanel({ frame, frames, excerpts }: { frame: ReplayFrame; frames: 
           })}</pre>
         : <p className="muted">This file has changed since the run, so its old lines are not shown.</p>}
     </> : <p className="muted">No source location was recorded for this observation.</p>}
-  </Panel>;
-}
-
-export function StepChain({ steps }: { steps: SequenceTrial["steps"] }) {
-  return <ol className="step-chain">{steps.map((step, position) => <li key={position}>{stepLabel(step)}</li>)}</ol>;
+  </section>;
 }
